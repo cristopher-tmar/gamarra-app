@@ -146,6 +146,59 @@
             </div>
 
             <div class="form-grid">
+              @if (!isEditMode) {
+                <label class="form-field form-field--full">
+                  <span>Tienda</span>
+
+                  <select
+                    formControlName="tiendaId"
+                    [attr.aria-busy]="loadingStores"
+                  >
+                    <option [ngValue]="null" disabled>
+                      {{
+                        loadingStores
+                          ? 'Cargando tiendas...'
+                          : 'Selecciona una tienda'
+                      }}
+                    </option>
+
+                    @for (
+                      store of stores;
+                      track store.id
+                    ) {
+                      <option [ngValue]="store.id">
+                        {{ store.nombre }} ·
+                        {{ store.galeria }}, local
+                        {{ store.numeroLocal }}
+                      </option>
+                    }
+                  </select>
+
+                  @if (fieldError('tiendaId'); as error) {
+                    <p class="form-error">{{ error }}</p>
+                  }
+
+                  @if (storesError) {
+                    <small>
+                      No pudimos cargar tus tiendas.
+                      <button
+                        type="button"
+                        class="form-field__link"
+                        (click)="loadStores()"
+                      >
+                        Reintentar
+                      </button>
+                    </small>
+                  } @else if (
+                    !loadingStores && !stores.length
+                  ) {
+                    <small>
+                      No tienes tiendas registradas.
+                    </small>
+                  }
+                </label>
+              }
+
               <label class="form-field form-field--full">
                 <span>Nombre del producto</span>
 

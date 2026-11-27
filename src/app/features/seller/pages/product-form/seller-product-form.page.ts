@@ -1,6 +1,10 @@
 import {
+  HttpErrorResponse,
+} from '@angular/common/http';
+import {
   ChangeDetectorRef,
   Component,
+  inject,
   OnInit,
 } from '@angular/core';
 import {
@@ -30,13 +34,26 @@ import {
   shieldCheckmarkOutline,
   trashOutline,
 } from 'ionicons/icons';
+import {
+  firstValueFrom,
+} from 'rxjs';
 
+import {
+  CreatedSellerProduct,
+  CreateSellerProductRequest,
+  SellerStore,
+} from '@features/seller/models/seller-product-api.models';
 import {
   SellerProductInput,
 } from '@features/seller/models/seller-product.models';
 import {
   SellerDemoStoreService,
 } from '@features/seller/services/seller-demo-store';
+import {
+  buildProductAttributes,
+  getApiErrorMessage,
+  SellerProductsService,
+} from '@features/seller/services/seller-products';
 import {
   UiToastService,
 } from '@shared/services/ui-toast';
@@ -73,11 +90,25 @@ const STORED_IMAGE_MAX_SIDE = 640;
 })
 export class SellerProductFormPage
   implements OnInit {
+  private readonly sellerProducts =
+    inject(SellerProductsService);
+
   imagePreviewUrl?: string;
+
+  /**
+   * Archivo original seleccionado. Es el que se
+   * envía al API; la vista previa es una versión
+   * reducida.
+   */
+  selectedImageFile?: File;
 
   saving = false;
   saved = false;
   processingImage = false;
+
+  stores: SellerStore[] = [];
+  loadingStores = false;
+  storesError = false;
 
   readonly categories = [
     'Polos',
@@ -90,6 +121,16 @@ export class SellerProductFormPage
 
   readonly productForm =
     new FormGroup({
+      tiendaId: new FormControl<
+        number | null
+      >(
+        null,
+        {
+          validators: [
+            Validators.required,
+          ],
+        },
+      ),
       nombre: new FormControl(
         '',
         {
@@ -107,7 +148,7 @@ export class SellerProductFormPage
           nonNullable: true,
           validators: [
             Validators.required,
-            Validators.maxLength(30),
+            Validators.maxLength(20),
           ],
         },
       ),
@@ -215,7 +256,44 @@ export class SellerProductFormPage
 
   ngOnInit(): void {
     if (this.isEditMode) {
+      // La edición sigue en modo demo y no
+      // necesita tienda.
+      this.productForm.controls.tiendaId
+        .disable();
+
       this.loadProduct();
+
+      return;
+    }
+
+    void this.loadStores();
+  }
+
+  async loadStores(): Promise<void> {
+    this.loadingStores = true;
+    this.storesError = false;
+
+    try {
+      this.stores = await firstValueFrom(
+        this.sellerProducts.getMyStores(),
+      );
+
+      if (this.stores.length === 1) {
+        this.productForm.controls.tiendaId
+          .setValue(this.stores[0].id);
+      }
+    } catch (error) {
+      this.storesError = true;
+
+      void this.uiToast.error(
+        getApiErrorMessage(
+          error,
+          'No pudimos cargar tus tiendas',
+        ),
+      );
+    } finally {
+      this.loadingStores = false;
+      this.changeDetectorRef.markForCheck();
     }
   }
 
@@ -259,6 +337,7 @@ export class SellerProductFormPage
 
   fieldError(
     field:
+      | 'tiendaId'
       | 'nombre'
       | 'codigo'
       | 'precio'
@@ -275,7 +354,9 @@ export class SellerProductFormPage
     }
 
     if (control.hasError('required')) {
-      return 'Este campo es obligatorio';
+      return field === 'tiendaId'
+        ? 'Selecciona la tienda del producto'
+        : 'Este campo es obligatorio';
     }
 
     if (control.hasError('duplicate')) {
@@ -339,6 +420,7 @@ export class SellerProductFormPage
     try {
       this.imagePreviewUrl =
         await resizeImageToDataUrl(file);
+      this.selectedImageFile = file;
     } catch {
       void this.uiToast.error(
         'No pudimos procesar la imagen',
@@ -354,6 +436,7 @@ export class SellerProductFormPage
     input: HTMLInputElement,
   ): void {
     this.imagePreviewUrl = undefined;
+    this.selectedImageFile = undefined;
     input.value = '';
   }
 
@@ -362,6 +445,11 @@ export class SellerProductFormPage
       this.saving ||
       this.processingImage
     ) {
+      return;
+    }
+
+    if (!this.isEditMode) {
+      void this.createInApi();
       return;
     }
 
@@ -394,8 +482,13 @@ export class SellerProductFormPage
     this.saving = true;
     this.saved = false;
 
+    const {
+      tiendaId: _tiendaId,
+      ...formValues
+    } = this.productForm.getRawValue();
+
     const input: SellerProductInput = {
-      ...this.productForm.getRawValue(),
+      ...formValues,
       imageUrl:
         this.imagePreviewUrl ?? null,
     };
@@ -442,6 +535,167 @@ export class SellerProductFormPage
     void this.router.navigate([
       '/vendedor/productos',
     ]);
+  }
+
+  /**
+   * Registro real: crea el producto en el API y,
+   * si hay fotografía, la sube a continuación
+   * (Supabase + embedding).
+   */
+  private async createInApi(): Promise<void> {
+    if (this.productForm.invalid) {
+      this.productForm
+        .markAllAsTouched();
+
+      void this.uiToast.warning(
+        'Revisa los campos marcados antes de guardar',
+      );
+
+      return;
+    }
+
+    const {
+      tiendaId,
+      consentimientoIa: _consentimientoIa,
+      ...values
+    } = this.productForm.getRawValue();
+
+    const request: CreateSellerProductRequest = {
+      tiendaId: Number(tiendaId),
+      codigo: values.codigo.trim().toUpperCase(),
+      nombre: values.nombre.trim(),
+      categoria: values.categoria,
+      descripcion:
+        values.descripcion.trim() || undefined,
+      precio:
+        Math.round(Number(values.precio) * 100) / 100,
+      stock: Math.trunc(Number(values.stock)),
+      atributos: buildProductAttributes(values),
+      estado: values.activo,
+    };
+
+    this.saving = true;
+    this.saved = false;
+
+    let product: CreatedSellerProduct;
+
+    try {
+      product = await firstValueFrom(
+        this.sellerProducts.create(request),
+      );
+    } catch (error) {
+      this.saving = false;
+
+      if (
+        error instanceof HttpErrorResponse &&
+        error.status === 409
+      ) {
+        this.productForm.controls.codigo
+          .setErrors({
+            duplicate: true,
+          });
+        this.productForm.controls.codigo
+          .markAsTouched();
+      }
+
+      void this.uiToast.error(
+        getApiErrorMessage(
+          error,
+          'No pudimos registrar el producto',
+        ),
+      );
+
+      this.changeDetectorRef.markForCheck();
+
+      return;
+    }
+
+    let imageUploaded = false;
+
+    if (this.selectedImageFile) {
+      try {
+        await firstValueFrom(
+          this.sellerProducts.uploadImage(
+            product.id,
+            this.selectedImageFile,
+          ),
+        );
+
+        imageUploaded = true;
+      } catch (error) {
+        void this.uiToast.warning(
+          `Producto registrado, pero no se pudo subir la imagen: ${getApiErrorMessage(
+            error,
+            'error desconocido',
+          )}`,
+          6000,
+        );
+      }
+    }
+
+    this.addToSellerList(
+      {
+        ...values,
+        codigo: request.codigo,
+        consentimientoIa: true,
+        imageUrl: imageUploaded
+          ? this.imagePreviewUrl ?? null
+          : null,
+      },
+      product.id,
+    );
+
+    this.saving = false;
+    this.saved = true;
+
+    if (
+      imageUploaded ||
+      !this.selectedImageFile
+    ) {
+      void this.uiToast.success(
+        'Producto registrado correctamente',
+      );
+    }
+
+    this.changeDetectorRef.markForCheck();
+
+    window.setTimeout(() => {
+      void this.router.navigate([
+        '/vendedor/productos',
+      ]);
+    }, 900);
+  }
+
+  /**
+   * La lista del vendedor aún se alimenta del
+   * almacenamiento local; se agrega ahí el
+   * producto ya registrado en el API para que
+   * aparezca en "Mis productos".
+   */
+  private addToSellerList(
+    input: SellerProductInput,
+    catalogProductId: number,
+  ): void {
+    try {
+      this.demoStore.createProduct(
+        input,
+        catalogProductId,
+      );
+    } catch {
+      try {
+        // Sin espacio para la vista previa:
+        // se guarda sin imagen.
+        this.demoStore.createProduct(
+          {
+            ...input,
+            imageUrl: null,
+          },
+          catalogProductId,
+        );
+      } catch {
+        /* La lista local es secundaria. */
+      }
+    }
   }
 
   private loadProduct(): void {

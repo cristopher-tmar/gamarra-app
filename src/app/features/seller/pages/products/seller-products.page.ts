@@ -19,6 +19,7 @@ import {
   addOutline,
   alertCircleOutline,
   checkmarkCircleOutline,
+  cloudUploadOutline,
   createOutline,
   cubeOutline,
   ellipsisHorizontalOutline,
@@ -96,6 +97,7 @@ export class SellerProductsPage {
       addOutline,
       alertCircleOutline,
       checkmarkCircleOutline,
+      cloudUploadOutline,
       createOutline,
       cubeOutline,
       ellipsisHorizontalOutline,
@@ -199,6 +201,12 @@ export class SellerProductsPage {
   createProduct(): void {
     void this.router.navigate([
       '/vendedor/productos/nuevo',
+    ]);
+  }
+
+  openBulkUpload(): void {
+    void this.router.navigate([
+      '/vendedor/productos/carga-masiva',
     ]);
   }
 

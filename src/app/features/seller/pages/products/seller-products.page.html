@@ -22,11 +22,20 @@
           </p> -->
         </div>
 
-        <button type="button" class="seller-products__create" (click)="createProduct()">
-          <ion-icon name="add-outline" aria-hidden="true"></ion-icon>
+        <div class="seller-products__header-actions">
+          <button type="button" class="seller-products__create seller-products__create--secondary"
+            (click)="openBulkUpload()">
+            <ion-icon name="cloud-upload-outline" aria-hidden="true"></ion-icon>
 
-          Nuevo producto
-        </button>
+            Carga masiva
+          </button>
+
+          <button type="button" class="seller-products__create" (click)="createProduct()">
+            <ion-icon name="add-outline" aria-hidden="true"></ion-icon>
+
+            Nuevo producto
+          </button>
+        </div>
       </header>
 
       <section class="seller-product-summary">

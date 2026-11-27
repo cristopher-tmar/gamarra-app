@@ -162,6 +162,16 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'productos/carga-masiva',
+        loadComponent: () =>
+          import(
+            './features/seller/pages/product-bulk-upload/product-bulk-upload.page'
+          ).then(
+            (module) =>
+              module.ProductBulkUploadPage,
+          ),
+      },
+      {
         path: 'productos/:productoId/editar',
         loadComponent: () =>
           import(

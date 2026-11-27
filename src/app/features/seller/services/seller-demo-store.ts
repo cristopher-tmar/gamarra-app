@@ -88,8 +88,14 @@ export class SellerDemoStoreService {
     );
   }
 
+  /**
+   * @param catalogProductId id real del producto
+   * cuando ya fue registrado en el API; `null`
+   * para registros solo locales.
+   */
   createProduct(
     input: SellerProductInput,
+    catalogProductId: number | null = null,
   ): SellerProduct {
     const now = new Date().toISOString();
     const products = this.productsSignal();
@@ -104,7 +110,7 @@ export class SellerDemoStoreService {
       id: nextId,
       views: 0,
       contacts: 0,
-      catalogProductId: null,
+      catalogProductId,
       fechaCreacion: now,
       fechaModificacion: now,
     };

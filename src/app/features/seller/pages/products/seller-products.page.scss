@@ -63,6 +63,18 @@ ion-content {
   cursor: pointer;
 }
 
+.seller-products__header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.seller-products__create--secondary {
+  border: 1px solid #dedee3;
+  background: #fff;
+  color: #55555b;
+}
+
 .seller-products__create ion-icon {
   width: 20px;
   height: 20px;
