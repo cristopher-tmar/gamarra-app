@@ -21,6 +21,7 @@ import {
 import {
   IonContent,
   IonIcon,
+  IonSpinner,
 } from '@ionic/angular';
 import {
   addIcons,
@@ -84,6 +85,7 @@ interface PendingImage {
   imports: [
     IonContent,
     IonIcon,
+    IonSpinner,
     ReactiveFormsModule,
   ],
 })
@@ -504,6 +506,7 @@ export class SellerProductFormPage
   async saveProduct(): Promise<void> {
     if (
       this.saving ||
+      this.saved ||
       this.loadingProduct
     ) {
       return;
@@ -533,44 +536,72 @@ export class SellerProductFormPage
       return;
     }
 
+    // Se marca antes de cualquier await: un
+    // segundo clic o Enter ya no entra.
     this.saving = true;
     this.saved = false;
-    this.setStep('Guardando datos del producto...');
 
+    let completed = false;
+
+    try {
+      completed = await this.runSave();
+    } finally {
+      // El botón se restaura pase lo que pase;
+      // tras un éxito queda deshabilitado
+      // (saved) hasta volver a la lista.
+      this.saving = false;
+      this.saveStep = '';
+      this.changeDetectorRef.markForCheck();
+    }
+
+    if (!completed) {
+      return;
+    }
+
+    // 5. Éxito total: la lista se recarga del API
+    void this.uiToast.success(
+      this.isEditMode
+        ? 'Cambios guardados correctamente'
+        : 'Producto registrado correctamente',
+    );
+
+    window.setTimeout(() => {
+      void this.router.navigate([
+        '/vendedor/productos',
+      ]);
+    }, 900);
+  }
+
+  /**
+   * Ejecuta los pasos del guardado. Devuelve
+   * `true` solo si todo quedó persistido.
+   */
+  private async runSave(): Promise<boolean> {
     // 1. Datos del producto
+    this.setStep('Guardando datos...');
+
     let productId: number;
 
     try {
       productId = await this.persistProduct();
     } catch (error) {
       this.handleProductError(error);
-      return;
+      return false;
     }
 
-    // 2 y 3. Imágenes
-    const removedIds = this.removedImageIds;
-    const files = this.newImages.map(
-      (image) => image.file,
+    // 2 y 3. Imágenes (la subida incluye el
+    // procesamiento para búsqueda visual)
+    const sync = await this.sellerProducts.syncImages(
+      productId,
+      this.removedImageIds,
+      this.newImages.map((image) => image.file),
+      ({ action, current, total }) =>
+        this.setStep(
+          action === 'delete'
+            ? `Eliminando imagen ${current} de ${total}...`
+            : `Subiendo imagen ${current} de ${total}...`,
+        ),
     );
-
-    let sync: ImageSyncResult = {
-      deleteErrors: [],
-      uploadErrors: [],
-    };
-
-    if (removedIds.length || files.length) {
-      this.setStep(
-        files.length
-          ? 'Subiendo fotografías...'
-          : 'Actualizando fotografías...',
-      );
-
-      sync = await this.sellerProducts.syncImages(
-        productId,
-        removedIds,
-        files,
-      );
-    }
 
     // 4. Resultado persistido
     this.setStep('Verificando lo guardado...');
@@ -585,9 +616,6 @@ export class SellerProductFormPage
       /* Se informa abajo como error parcial. */
     }
 
-    this.saving = false;
-    this.saveStep = '';
-
     const problems = this.describeProblems(
       sync,
       persisted,
@@ -598,6 +626,8 @@ export class SellerProductFormPage
     }
 
     if (problems.length || !persisted) {
+      // Las imágenes no subidas quedan como
+      // pendientes y se puede volver a guardar.
       void this.uiToast.warning(
         [
           ...problems,
@@ -608,26 +638,12 @@ export class SellerProductFormPage
         8000,
       );
 
-      this.changeDetectorRef.markForCheck();
-      return;
+      return false;
     }
 
-    // 5. Éxito total: la lista se recarga del API
     this.saved = true;
 
-    void this.uiToast.success(
-      this.isEditMode
-        ? 'Cambios guardados correctamente'
-        : 'Producto registrado correctamente',
-    );
-
-    this.changeDetectorRef.markForCheck();
-
-    window.setTimeout(() => {
-      void this.router.navigate([
-        '/vendedor/productos',
-      ]);
-    }, 900);
+    return true;
   }
 
   cancel(): void {
@@ -693,9 +709,6 @@ export class SellerProductFormPage
   private handleProductError(
     error: unknown,
   ): void {
-    this.saving = false;
-    this.saveStep = '';
-
     if (
       error instanceof HttpErrorResponse &&
       error.status === 409
@@ -714,8 +727,6 @@ export class SellerProductFormPage
         'No pudimos guardar el producto',
       ),
     );
-
-    this.changeDetectorRef.markForCheck();
   }
 
   /**

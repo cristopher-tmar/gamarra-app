@@ -492,32 +492,44 @@
             <button
               type="button"
               class="form-actions__cancel"
+              [disabled]="saving"
               (click)="cancel()"
             >
               Cancelar
             </button>
 
-            @if (saving && saveStep) {
-              <p class="form-actions__status" role="status">
-                {{ saveStep }}
-              </p>
-            }
-
+            <!--
+              El progreso va dentro del botón: no
+              desplaza el diseño ni queda fuera de
+              la vista mientras se guarda.
+            -->
             <button
               type="submit"
               class="form-actions__save"
-              [disabled]="saving || loadingProduct"
+              [disabled]="saving || saved || loadingProduct"
+              [attr.aria-busy]="saving"
             >
-              <ion-icon
-                name="save-outline"
-                aria-hidden="true"
-              ></ion-icon>
+              @if (saving) {
+                <ion-spinner
+                  name="crescent"
+                  aria-hidden="true"
+                ></ion-spinner>
+              } @else {
+                <ion-icon
+                  [name]="saved ? 'checkmark-circle-outline' : 'save-outline'"
+                  aria-hidden="true"
+                ></ion-icon>
+              }
 
-              {{
-                saving
-                  ? 'Guardando...'
-                  : submitLabel
-              }}
+              <span role="status" aria-live="polite">
+                {{
+                  saving
+                    ? saveStep || 'Guardando…'
+                    : saved
+                      ? 'Guardado'
+                      : submitLabel
+                }}
+              </span>
             </button>
           </section>
         </div>

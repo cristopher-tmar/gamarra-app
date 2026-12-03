@@ -1,6 +1,7 @@
 import {
   ChangeDetectorRef,
   Component,
+  inject,
   OnDestroy,
   OnInit,
 } from '@angular/core';
@@ -32,6 +33,9 @@ import {
 import {
   CatalogService,
 } from '@features/catalog/services/catalog';
+import {
+  CatalogInvalidationService,
+} from '@features/catalog/services/catalog-invalidation';
 import {
   AuthService,
 } from '@features/auth/services/auth';
@@ -106,6 +110,17 @@ export class CatalogPage
   private queryVersion = 0;
   private pageSubscription?: Subscription;
 
+  private readonly catalogInvalidation =
+    inject(CatalogInvalidationService);
+
+  /**
+   * Versión de datos que muestra la lista y la
+   * que se está pidiendo. Solo se da por
+   * actualizada al recibir bien la página 1.
+   */
+  private loadedDataVersion = -1;
+  private requestedDataVersion = -1;
+
   /**
    * Filtros con los que se cargó la primera
    * página; las siguientes usan los mismos
@@ -168,19 +183,48 @@ export class CatalogPage
 
     this.loadFavorites();
 
+    // Ionic conserva esta página al ir al modo
+    // vendedor; al volver se recarga si algún
+    // producto cambió mientras tanto.
+    this.refreshIfStale();
+
     this.changeDetectorRef
       .markForCheck();
   }
 
   /**
+   * Recarga desde la página 1 si hubo cambios de
+   * productos que la lista aún no refleja.
+   */
+  refreshIfStale(): void {
+    const current =
+      this.catalogInvalidation.version();
+
+    const alreadyRequested =
+      this.loading &&
+      this.requestedDataVersion === current;
+
+    if (
+      current !== this.loadedDataVersion &&
+      !alreadyRequested
+    ) {
+      this.loadProducts();
+    }
+  }
+
+  /**
    * Reinicia la paginación con los filtros
-   * actuales y carga la primera página.
+   * actuales y carga la primera página,
+   * reemplazando la lista anterior.
    */
   loadProducts(): void {
     // Invalida la consulta anterior: si su
     // respuesta llega tarde, se descarta.
     this.queryVersion++;
     this.pageSubscription?.unsubscribe();
+
+    this.requestedDataVersion =
+      this.catalogInvalidation.version();
 
     this.activeQuery = {
       buscar:
@@ -216,6 +260,18 @@ export class CatalogPage
       return;
     }
 
+    // Si los productos cambiaron, la página
+    // siguiente vendría con otro orden: se
+    // recarga desde el inicio en vez de mezclar.
+    if (
+      this.catalogInvalidation.version() !==
+      this.loadedDataVersion
+    ) {
+      void event?.target.complete();
+      this.loadProducts();
+      return;
+    }
+
     this.loadingMore = true;
 
     this.fetchPage(
@@ -234,6 +290,7 @@ export class CatalogPage
     event?: InfiniteScrollCustomEvent,
   ): void {
     const version = this.queryVersion;
+    const dataVersion = this.requestedDataVersion;
 
     this.pageSubscription = this.catalogService
       .getCatalog({
@@ -282,6 +339,12 @@ export class CatalogPage
           this.currentPage = response.pagina;
           this.hasNextPage =
             response.tienePaginaSiguiente;
+
+          // La marca se limpia solo con datos
+          // nuevos recibidos correctamente.
+          if (page === 1) {
+            this.loadedDataVersion = dataVersion;
+          }
         },
         error: () => {
           if (version !== this.queryVersion) {

@@ -11,6 +11,9 @@ import {
 
 import { environment } from '@environments/environment';
 import {
+  CatalogInvalidationService,
+} from '@features/catalog/services/catalog-invalidation';
+import {
   SellerApiProduct,
 } from '@features/seller/models/seller-product-api.models';
 
@@ -109,13 +112,53 @@ describe('SellerProductsService', () => {
     );
   });
 
-  it('actualiza con PATCH /productos/:id', () => {
+  it('actualiza con PATCH /productos/:id y marca el catálogo como desactualizado', () => {
+    const invalidation = TestBed.inject(
+      CatalogInvalidationService,
+    );
+    const before = invalidation.version();
+
     service.update(5, { nombre: 'Polo' }).subscribe();
 
     const request = http.expectOne(`${api}/productos/5`);
     expect(request.request.method).toBe('PATCH');
     expect(request.request.body).toEqual({ nombre: 'Polo' });
+    expect(invalidation.version()).toBe(before);
+
     request.flush({});
+    expect(invalidation.version()).toBe(before + 1);
+  });
+
+  it('informa el progreso "imagen N de total"', async () => {
+    const files = ['a', 'b', 'c'].map(
+      (name) => new File([name], `${name}.png`, { type: 'image/png' }),
+    );
+    const progress: string[] = [];
+
+    const sync = service.syncImages(
+      7,
+      [11],
+      files,
+      ({ action, current, total }) =>
+        progress.push(`${action} ${current}/${total}`),
+    );
+
+    await flushMicrotasks();
+    http.expectOne(`${api}/producto-imagenes/11`).flush({});
+
+    for (let i = 0; i < files.length; i++) {
+      await flushMicrotasks();
+      http.expectOne(`${api}/productos/7/imagenes`).flush({});
+    }
+
+    await sync;
+
+    expect(progress).toEqual([
+      'delete 1/1',
+      'upload 1/3',
+      'upload 2/3',
+      'upload 3/3',
+    ]);
   });
 });
 

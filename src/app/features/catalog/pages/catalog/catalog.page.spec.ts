@@ -2,6 +2,9 @@ import {
   ChangeDetectorRef,
 } from '@angular/core';
 import {
+  TestBed,
+} from '@angular/core/testing';
+import {
   Router,
 } from '@angular/router';
 import {
@@ -19,6 +22,9 @@ import {
 import {
   CatalogService,
 } from '@features/catalog/services/catalog';
+import {
+  CatalogInvalidationService,
+} from '@features/catalog/services/catalog-invalidation';
 import {
   AuthService,
 } from '@features/auth/services/auth';
@@ -70,6 +76,7 @@ function page(
 describe('CatalogPage (scroll infinito)', () => {
   let requests: PendingRequest[];
   let catalogPage: CatalogPage;
+  let invalidation: CatalogInvalidationService;
 
   function respond(
     index: number,
@@ -105,20 +112,98 @@ describe('CatalogPage (scroll infinito)', () => {
       },
     };
 
-    catalogPage = new CatalogPage(
-      catalogService as unknown as CatalogService,
-      {} as FavoritesService,
-      {} as AuthService,
-      {} as Router,
-      {
-        markForCheck: () => undefined,
-      } as ChangeDetectorRef,
-      {
-        register: () => undefined,
-      } as unknown as BehaviorEventsService,
+    invalidation = new CatalogInvalidationService();
+
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: CatalogInvalidationService,
+          useValue: invalidation,
+        },
+      ],
+    });
+
+    catalogPage = TestBed.runInInjectionContext(
+      () =>
+        new CatalogPage(
+          catalogService as unknown as CatalogService,
+          {
+            clear: () => undefined,
+          } as unknown as FavoritesService,
+          {
+            isAuthenticated: () => false,
+          } as unknown as AuthService,
+          {} as Router,
+          {
+            markForCheck: () => undefined,
+          } as ChangeDetectorRef,
+          {
+            register: () => undefined,
+          } as unknown as BehaviorEventsService,
+        ),
     );
 
     catalogPage.loadProducts();
+  });
+
+  describe('invalidación al volver al catálogo', () => {
+    it('no vuelve a pedir el catálogo si nada cambió', () => {
+      respond(0, page(1, [1, 2], true));
+
+      catalogPage.ionViewWillEnter();
+
+      expect(requests).toHaveLength(1);
+    });
+
+    it('recarga desde la página 1 y reemplaza la lista si un producto cambió', () => {
+      respond(0, page(1, [1, 2], true));
+      catalogPage.loadMoreProducts();
+      respond(1, page(2, [3, 4], true));
+
+      invalidation.invalidate();
+      catalogPage.ionViewWillEnter();
+
+      expect(requests[2].query.pagina).toBe(1);
+      respond(2, page(1, [4, 1], true));
+      expect(ids()).toEqual([4, 1]);
+
+      // Ya actualizado: no se repite al volver.
+      catalogPage.ionViewWillEnter();
+      expect(requests).toHaveLength(3);
+
+      // El scroll infinito continúa desde la página 2.
+      catalogPage.loadMoreProducts();
+      expect(requests[3].query.pagina).toBe(2);
+    });
+
+    it('mantiene la marca si la recarga falla y reintenta al volver', () => {
+      respond(0, page(1, [1], true));
+
+      invalidation.invalidate();
+      catalogPage.ionViewWillEnter();
+      fail(1);
+
+      catalogPage.ionViewWillEnter();
+      expect(requests).toHaveLength(3);
+      expect(requests[2].query.pagina).toBe(1);
+    });
+
+    it('no duplica la recarga si ya se está pidiendo la versión actual', () => {
+      invalidation.invalidate();
+      catalogPage.loadProducts();
+      catalogPage.ionViewWillEnter();
+
+      expect(requests).toHaveLength(2);
+    });
+
+    it('si los datos cambiaron, el scroll recarga desde la página 1 en vez de mezclar órdenes', () => {
+      respond(0, page(1, [1, 2], true));
+
+      invalidation.invalidate();
+      catalogPage.loadMoreProducts();
+
+      expect(requests[1].query.pagina).toBe(1);
+    });
   });
 
   it('carga la primera página y agrega las siguientes sin duplicar', () => {

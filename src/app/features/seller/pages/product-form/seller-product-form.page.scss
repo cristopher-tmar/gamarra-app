@@ -475,13 +475,15 @@ ion-content {
   gap: 10px;
 }
 
-.form-actions__status {
-  flex: 1 1 100%;
-  margin: 0;
-  color: #6546e5;
-  font-size: 13px;
-  font-weight: 700;
-  text-align: right;
+.form-actions__save ion-spinner {
+  width: 19px;
+  height: 19px;
+  color: #ffffff;
+}
+
+.form-actions__cancel:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .form-actions button {

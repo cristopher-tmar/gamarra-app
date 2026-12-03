@@ -9,9 +9,13 @@ import {
 import {
   firstValueFrom,
   Observable,
+  tap,
 } from 'rxjs';
 
 import { environment } from '@environments/environment';
+import {
+  CatalogInvalidationService,
+} from '@features/catalog/services/catalog-invalidation';
 import {
   ApiErrorResponse,
   BulkCreateProductsResponse,
@@ -27,6 +31,14 @@ import {
 import {
   SellerProduct,
 } from '@features/seller/models/seller-product.models';
+
+/** Paso actual de la sincronización de imágenes. */
+export interface ImageSyncProgress {
+  action: 'delete' | 'upload';
+  /** Posición desde 1. */
+  current: number;
+  total: number;
+}
 
 export interface ImageSyncResult {
   deleteErrors: {
@@ -93,6 +105,9 @@ export function getMainImage(
 export class SellerProductsService {
   private readonly http = inject(HttpClient);
 
+  private readonly catalogInvalidation =
+    inject(CatalogInvalidationService);
+
   private readonly apiUrl = environment.apiUrl;
 
   getMyStores(): Observable<SellerStore[]> {
@@ -119,32 +134,55 @@ export class SellerProductsService {
   create(
     product: CreateSellerProductRequest,
   ): Observable<CreatedSellerProduct> {
-    return this.http.post<CreatedSellerProduct>(
-      `${this.apiUrl}/productos`,
-      product,
-    );
+    return this.http
+      .post<CreatedSellerProduct>(
+        `${this.apiUrl}/productos`,
+        product,
+      )
+      .pipe(this.invalidateCatalog());
   }
 
   update(
     productId: number,
     changes: UpdateSellerProductRequest,
   ): Observable<SellerApiProduct> {
-    return this.http.patch<SellerApiProduct>(
-      `${this.apiUrl}/productos/${productId}`,
-      changes,
-    );
+    return this.http
+      .patch<SellerApiProduct>(
+        `${this.apiUrl}/productos/${productId}`,
+        changes,
+      )
+      .pipe(this.invalidateCatalog());
   }
 
   remove(productId: number): Observable<unknown> {
-    return this.http.delete(
-      `${this.apiUrl}/productos/${productId}`,
-    );
+    return this.http
+      .delete(
+        `${this.apiUrl}/productos/${productId}`,
+      )
+      .pipe(this.invalidateCatalog());
   }
 
   deleteImage(imageId: number): Observable<unknown> {
-    return this.http.delete(
-      `${this.apiUrl}/producto-imagenes/${imageId}`,
-    );
+    return this.http
+      .delete(
+        `${this.apiUrl}/producto-imagenes/${imageId}`,
+      )
+      .pipe(this.invalidateCatalog());
+  }
+
+  /**
+   * Marca el catálogo público como desactualizado
+   * cuando la operación termina, también si falla:
+   * un error parcial (por ejemplo, imagen subida
+   * pero no procesada) puede haber cambiado datos.
+   */
+  private invalidateCatalog<T>() {
+    return tap<T>({
+      next: () =>
+        this.catalogInvalidation.invalidate(),
+      error: () =>
+        this.catalogInvalidation.invalidate(),
+    });
   }
 
   /**
@@ -158,13 +196,22 @@ export class SellerProductsService {
     productId: number,
     removedImageIds: number[],
     newFiles: File[],
+    onProgress?: (
+      progress: ImageSyncProgress,
+    ) => void,
   ): Promise<ImageSyncResult> {
     const result: ImageSyncResult = {
       deleteErrors: [],
       uploadErrors: [],
     };
 
-    for (const imageId of removedImageIds) {
+    for (const [index, imageId] of removedImageIds.entries()) {
+      onProgress?.({
+        action: 'delete',
+        current: index + 1,
+        total: removedImageIds.length,
+      });
+
       try {
         await firstValueFrom(
           this.deleteImage(imageId),
@@ -180,7 +227,13 @@ export class SellerProductsService {
       }
     }
 
-    for (const file of newFiles) {
+    for (const [index, file] of newFiles.entries()) {
+      onProgress?.({
+        action: 'upload',
+        current: index + 1,
+        total: newFiles.length,
+      });
+
       try {
         await firstValueFrom(
           this.uploadImage(productId, file),
@@ -207,21 +260,25 @@ export class SellerProductsService {
 
     formData.append('archivo', file, file.name);
 
-    return this.http.post<UploadedProductImage>(
-      `${this.apiUrl}/productos/${productId}/imagenes`,
-      formData,
-    );
+    return this.http
+      .post<UploadedProductImage>(
+        `${this.apiUrl}/productos/${productId}/imagenes`,
+        formData,
+      )
+      .pipe(this.invalidateCatalog());
   }
 
   createBulk(
     products: BulkProductRequestItem[],
   ): Observable<BulkCreateProductsResponse> {
-    return this.http.post<BulkCreateProductsResponse>(
-      `${this.apiUrl}/productos/masivo`,
-      {
-        productos: products,
-      },
-    );
+    return this.http
+      .post<BulkCreateProductsResponse>(
+        `${this.apiUrl}/productos/masivo`,
+        {
+          productos: products,
+        },
+      )
+      .pipe(this.invalidateCatalog());
   }
 }
 
