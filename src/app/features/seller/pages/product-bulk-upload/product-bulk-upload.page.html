@@ -1,135 +1,116 @@
 <ion-content [fullscreen]="true">
   <main class="bulk-page">
-    <div class="bulk-page__container">
-      <header class="bulk-page__header">
-        <button
-          type="button"
-          class="bulk-page__back"
-          aria-label="Volver a productos"
-          (click)="goToProducts()"
-        >
-          <ion-icon
-            name="arrow-back-outline"
-            aria-hidden="true"
-          ></ion-icon>
-        </button>
+    <header class="bulk-header">
+      <button
+        type="button"
+        class="bulk-header__back"
+        aria-label="Volver a productos"
+        (click)="goToProducts()"
+      >
+        <ion-icon
+          name="arrow-back-outline"
+          aria-hidden="true"
+        ></ion-icon>
+      </button>
 
-        <div>
-          <span class="bulk-page__eyebrow">
-            Gestión de catálogo
-          </span>
+      <div class="bulk-header__text">
+        <h1>Carga masiva</h1>
+        <p>Registra varios productos desde Excel o CSV.</p>
+      </div>
+    </header>
 
-          <h1>Carga masiva de productos</h1>
+    @switch (step()) {
+      @case ('select') {
+        <section class="bulk-card">
+          <h2 class="bulk-card__title">
+            <span class="bulk-step">1</span>
+            Tienda
+          </h2>
 
-          <p>
-            Registra varios productos a la vez desde un
-            archivo Excel o CSV. Las fotografías se
-            agregan después desde cada producto.
-          </p>
-        </div>
-      </header>
+          <label class="bulk-field">
+            <span class="bulk-visually-hidden">Tienda</span>
 
-      @switch (step()) {
-        @case ('select') {
-          <section class="bulk-card">
-            <div class="bulk-card__heading">
-              <span class="bulk-card__number">1</span>
-
-              <div>
-                <h2>Tienda</h2>
-                <p>
-                  Todos los productos del archivo se
-                  registrarán en esta tienda.
-                </p>
-              </div>
-            </div>
-
-            <label class="bulk-field">
-              <span>Tienda</span>
-
-              <select
-                [disabled]="loadingStores()"
-                (change)="selectStore($event)"
-              >
-                <option
-                  value=""
-                  disabled
-                  [selected]="!selectedStoreId()"
-                >
-                  {{
-                    loadingStores()
-                      ? 'Cargando tiendas...'
-                      : 'Selecciona una tienda'
-                  }}
-                </option>
-
-                @for (store of stores(); track store.id) {
-                  <option
-                    [value]="store.id"
-                    [selected]="store.id === selectedStoreId()"
-                  >
-                    {{ store.nombre }} ·
-                    {{ store.galeria }}, local
-                    {{ store.numeroLocal }}
-                  </option>
-                }
-              </select>
-
-              @if (storesError()) {
-                <small>
-                  No pudimos cargar tus tiendas.
-                  <button
-                    type="button"
-                    class="bulk-link"
-                    (click)="loadStores()"
-                  >
-                    Reintentar
-                  </button>
-                </small>
-              } @else if (
-                !loadingStores() && !stores().length
-              ) {
-                <small>
-                  No tienes tiendas registradas.
-                </small>
-              }
-            </label>
-          </section>
-
-          <section class="bulk-card">
-            <div class="bulk-card__heading">
-              <span class="bulk-card__number">2</span>
-
-              <div>
-                <h2>Archivo</h2>
-                <p>
-                  Excel (.xlsx) o CSV, máximo
-                  {{ maxRows }} productos y 5 MB.
-                </p>
-              </div>
-            </div>
-
-            <input
-              #fileInput
-              type="file"
-              hidden
-              [accept]="acceptedFiles"
-              (change)="handleFileSelection($event)"
-            />
-
-            <button
-              type="button"
-              class="bulk-upload"
-              [disabled]="readingFile()"
-              (click)="selectFile(fileInput)"
+            <select
+              [disabled]="loadingStores()"
+              (change)="selectStore($event)"
             >
-              <span class="bulk-upload__icon">
-                <ion-icon
-                  name="cloud-upload-outline"
-                  aria-hidden="true"
-                ></ion-icon>
-              </span>
+              <option
+                value=""
+                disabled
+                [selected]="!selectedStoreId()"
+              >
+                {{
+                  loadingStores()
+                    ? 'Cargando tiendas...'
+                    : 'Selecciona una tienda'
+                }}
+              </option>
 
+              @for (store of stores(); track store.id) {
+                <option
+                  [value]="store.id"
+                  [selected]="store.id === selectedStoreId()"
+                >
+                  {{ store.nombre }} ·
+                  {{ store.galeria }}, local
+                  {{ store.numeroLocal }}
+                </option>
+              }
+            </select>
+
+            @if (storesError()) {
+              <small class="bulk-help bulk-help--error">
+                No pudimos cargar tus tiendas.
+                <button
+                  type="button"
+                  class="bulk-link"
+                  (click)="loadStores()"
+                >
+                  Reintentar
+                </button>
+              </small>
+            } @else if (
+              !loadingStores() && !stores().length
+            ) {
+              <small class="bulk-help">
+                No tienes tiendas registradas.
+              </small>
+            } @else {
+              <small class="bulk-help">
+                Todos los productos se registrarán en esta tienda.
+              </small>
+            }
+          </label>
+        </section>
+
+        <section class="bulk-card">
+          <h2 class="bulk-card__title">
+            <span class="bulk-step">2</span>
+            Archivo
+          </h2>
+
+          <input
+            #fileInput
+            type="file"
+            hidden
+            [accept]="acceptedFiles"
+            (change)="handleFileSelection($event)"
+          />
+
+          <button
+            type="button"
+            class="bulk-upload"
+            [disabled]="readingFile()"
+            (click)="selectFile(fileInput)"
+          >
+            <span class="bulk-upload__icon">
+              <ion-icon
+                name="cloud-upload-outline"
+                aria-hidden="true"
+              ></ion-icon>
+            </span>
+
+            <span class="bulk-upload__text">
               <strong>
                 {{
                   readingFile()
@@ -137,290 +118,395 @@
                     : 'Seleccionar archivo'
                 }}
               </strong>
-
               <span>
-                La primera fila debe contener los
-                nombres de las columnas.
+                .xlsx o .csv · hasta {{ maxRows }} filas · 5 MB
               </span>
-            </button>
+            </span>
+          </button>
 
-            <div class="bulk-columns">
-              <span>Columnas:</span>
-
-              @for (column of columns; track column) {
-                <code>{{ column }}</code>
-              }
-            </div>
-
-            <ul class="bulk-hints">
-              <li>
-                Obligatorias: <b>codigo</b>,
-                <b>nombre</b>, <b>categoria</b>,
-                <b>precio</b> y <b>stock</b>.
-              </li>
-              <li>
-                <b>tallas</b> y <b>colores</b>: valores
-                separados por comas (S, M, L).
-              </li>
-              <li>
-                <b>estado</b>: true, false, 1, 0, sí,
-                no, activo o inactivo. Si está vacío se
-                registra como activo.
-              </li>
-            </ul>
-
-            <button
-              type="button"
-              class="bulk-button bulk-button--secondary"
-              (click)="downloadTemplate()"
-            >
+          <details class="bulk-format">
+            <summary>
+              Formato requerido
               <ion-icon
-                name="download-outline"
+                name="chevron-down-outline"
                 aria-hidden="true"
               ></ion-icon>
-              Descargar plantilla
-            </button>
-          </section>
-        }
+            </summary>
 
-        @case ('preview') {
+            <div class="bulk-format__body">
+              <p>
+                La primera fila debe tener estas columnas
+                (<b>*</b> obligatorias):
+              </p>
+
+              <ul class="bulk-chips">
+                @for (column of columns; track column) {
+                  <li
+                    [class.bulk-chips__item--required]="
+                      isRequiredColumn(column)
+                    "
+                  >
+                    {{ column }}@if (isRequiredColumn(column)) {<b>*</b>}
+                  </li>
+                }
+              </ul>
+
+              <ul class="bulk-format__rules">
+                <li>
+                  <b>tallas</b> y <b>colores</b>: separados
+                  por comas (S, M, L).
+                </li>
+                <li>
+                  <b>estado</b>: true, false, 1, 0, sí, no,
+                  activo o inactivo. Vacío = activo.
+                </li>
+                <li>
+                  Las fotos se agregan después, desde cada
+                  producto.
+                </li>
+              </ul>
+            </div>
+          </details>
+
+          <button
+            type="button"
+            class="bulk-button bulk-button--secondary"
+            (click)="downloadTemplate()"
+          >
+            <ion-icon
+              name="download-outline"
+              aria-hidden="true"
+            ></ion-icon>
+            Descargar plantilla
+          </button>
+        </section>
+      }
+
+      @case ('preview') {
+        <section class="bulk-card">
+          <div class="bulk-file">
+            <ion-icon
+              name="document-text-outline"
+              aria-hidden="true"
+            ></ion-icon>
+            <div class="bulk-file__text">
+              <strong>{{ fileName() }}</strong>
+              <span>Tienda: {{ selectedStore()?.nombre }}</span>
+            </div>
+          </div>
+
+          <ul class="bulk-stats">
+            <li>
+              <strong>{{ rows().length }}</strong> filas
+            </li>
+            <li class="bulk-stats__ok">
+              <strong>{{ validRows().length }}</strong> válidas
+            </li>
+            <li class="bulk-stats__bad">
+              <strong>{{ invalidRows().length }}</strong> con errores
+            </li>
+          </ul>
+
+          @if (invalidRows().length) {
+            <p class="bulk-notice">
+              <ion-icon
+                name="alert-circle-outline"
+                aria-hidden="true"
+              ></ion-icon>
+              <span>
+                Las filas con errores no se enviarán. Corrige
+                el archivo o continúa solo con las válidas.
+              </span>
+            </p>
+          }
+
+          <!-- Móvil: tarjetas expandibles -->
+          <ul class="bulk-rows">
+            @for (row of rows(); track row.fila) {
+              <li>
+                <details
+                  class="bulk-row"
+                  [class.bulk-row--error]="row.errores.length"
+                >
+                  <summary>
+                    <span class="bulk-row__main">
+                      <span class="bulk-row__meta">
+                        Fila {{ row.fila }} ·
+                        {{ row.codigo || 'Sin código' }}
+                      </span>
+                      <strong>{{ row.nombre || 'Sin nombre' }}</strong>
+                    </span>
+
+                    @if (row.errores.length) {
+                      <span class="bulk-badge bulk-badge--error">
+                        {{ row.errores.length }}
+                        {{ row.errores.length === 1 ? 'error' : 'errores' }}
+                      </span>
+                    } @else {
+                      <span class="bulk-badge bulk-badge--ok">
+                        Lista
+                      </span>
+                    }
+
+                    <ion-icon
+                      class="bulk-row__chevron"
+                      name="chevron-down-outline"
+                      aria-hidden="true"
+                    ></ion-icon>
+                  </summary>
+
+                  @if (row.errores.length) {
+                    <ul class="bulk-reasons">
+                      @for (motivo of row.errores; track $index) {
+                        <li>{{ motivo }}</li>
+                      }
+                    </ul>
+                  }
+
+                  <dl class="bulk-row__details">
+                    <div>
+                      <dt>Categoría</dt>
+                      <dd>{{ row.categoria || '—' }}</dd>
+                    </div>
+                    <div>
+                      <dt>Precio</dt>
+                      <dd>{{ formatPrice(row.precio) }}</dd>
+                    </div>
+                    <div>
+                      <dt>Stock</dt>
+                      <dd>{{ row.stock ?? '—' }}</dd>
+                    </div>
+                    <div>
+                      <dt>Estado</dt>
+                      <dd>{{ formatStatus(row.estado) }}</dd>
+                    </div>
+                    <div>
+                      <dt>Tallas</dt>
+                      <dd>{{ row.tallas || '—' }}</dd>
+                    </div>
+                    <div>
+                      <dt>Colores</dt>
+                      <dd>{{ row.colores || '—' }}</dd>
+                    </div>
+                  </dl>
+                </details>
+              </li>
+            }
+          </ul>
+
+          <!-- Tablet y escritorio: tabla -->
+          <div class="bulk-table-wrapper">
+            <table class="bulk-table">
+              <thead>
+                <tr>
+                  <th>Fila</th>
+                  <th>Código</th>
+                  <th>Nombre</th>
+                  <th>Categoría</th>
+                  <th>Precio</th>
+                  <th>Stock</th>
+                  <th>Tallas</th>
+                  <th>Colores</th>
+                  <th>Estado</th>
+                  <th>Validación</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                @for (row of rows(); track row.fila) {
+                  <tr
+                    [class.bulk-table__row--error]="
+                      row.errores.length
+                    "
+                  >
+                    <td>{{ row.fila }}</td>
+                    <td>{{ row.codigo || '—' }}</td>
+                    <td>{{ row.nombre || '—' }}</td>
+                    <td>{{ row.categoria || '—' }}</td>
+                    <td>{{ formatPrice(row.precio) }}</td>
+                    <td>{{ row.stock ?? '—' }}</td>
+                    <td>{{ row.tallas || '—' }}</td>
+                    <td>{{ row.colores || '—' }}</td>
+                    <td>{{ formatStatus(row.estado) }}</td>
+                    <td>
+                      @if (row.errores.length) {
+                        <ul class="bulk-reasons">
+                          @for (
+                            motivo of row.errores;
+                            track $index
+                          ) {
+                            <li>{{ motivo }}</li>
+                          }
+                        </ul>
+                      } @else {
+                        <span class="bulk-ok">
+                          <ion-icon
+                            name="checkmark-circle-outline"
+                            aria-hidden="true"
+                          ></ion-icon>
+                          Lista
+                        </span>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="bulk-actions">
+          <button
+            type="button"
+            class="bulk-button bulk-button--secondary"
+            [disabled]="uploading()"
+            (click)="reset()"
+          >
+            Cambiar archivo
+          </button>
+
+          <button
+            type="button"
+            class="bulk-button"
+            [disabled]="
+              uploading() || !validRows().length
+            "
+            (click)="confirmUpload()"
+          >
+            <ion-icon
+              name="cloud-upload-outline"
+              aria-hidden="true"
+            ></ion-icon>
+            {{
+              uploading()
+                ? 'Registrando...'
+                : 'Registrar ' +
+                  validRows().length +
+                  ' productos'
+            }}
+          </button>
+        </section>
+      }
+
+      @case ('result') {
+        @if (result(); as summary) {
           <section class="bulk-card">
-            <div class="bulk-summary">
-              <div>
+            <h2 class="bulk-card__title">
+              <span class="bulk-step bulk-step--done">
                 <ion-icon
-                  name="document-text-outline"
+                  name="checkmark-circle-outline"
                   aria-hidden="true"
                 ></ion-icon>
-                <span>
-                  <strong>{{ fileName() }}</strong>
-                  Tienda: {{ selectedStore()?.nombre }}
-                </span>
-              </div>
+              </span>
+              Resultado
+            </h2>
 
-              <div class="bulk-summary__stats">
-                <span>
-                  <strong>{{ rows().length }}</strong>
-                  filas
-                </span>
-                <span class="bulk-summary__ok">
-                  <strong>{{ validRows().length }}</strong>
-                  válidas
-                </span>
-                <span class="bulk-summary__bad">
-                  <strong>{{ invalidRows().length }}</strong>
-                  con errores
-                </span>
-              </div>
+            <p class="bulk-help bulk-help--file">
+              {{ fileName() }}
+            </p>
+
+            <div class="bulk-result">
+              <article>
+                <strong>{{ summary.totalRecibidos }}</strong>
+                <span>Recibidos</span>
+              </article>
+              <article class="bulk-result--ok">
+                <strong>{{ summary.registrados }}</strong>
+                <span>Registrados</span>
+              </article>
+              <article class="bulk-result--bad">
+                <strong>{{ summary.rechazados }}</strong>
+                <span>Rechazados</span>
+              </article>
             </div>
 
-            @if (invalidRows().length) {
-              <p class="bulk-notice">
-                <ion-icon
-                  name="alert-circle-outline"
-                  aria-hidden="true"
-                ></ion-icon>
-                Las filas con errores no se enviarán.
-                Puedes corregir el archivo y volver a
-                cargarlo, o continuar solo con las
-                filas válidas.
-              </p>
-            }
+            @if (summary.errores.length) {
+              <h3 class="bulk-subtitle">
+                Filas rechazadas
+              </h3>
 
-            <div class="bulk-table-wrapper">
-              <table class="bulk-table">
-                <thead>
-                  <tr>
-                    <th>Fila</th>
-                    <th>Código</th>
-                    <th>Nombre</th>
-                    <th>Categoría</th>
-                    <th>Precio</th>
-                    <th>Stock</th>
-                    <th>Tallas</th>
-                    <th>Colores</th>
-                    <th>Estado</th>
-                    <th>Validación</th>
-                  </tr>
-                </thead>
+              <!-- Móvil: tarjetas -->
+              <ul class="bulk-rows">
+                @for (error of summary.errores; track $index) {
+                  <li class="bulk-row bulk-row--error bulk-row--static">
+                    <span class="bulk-row__meta">
+                      Fila {{ error.fila }} ·
+                      {{ error.codigo || 'Sin código' }}
+                    </span>
+                    <ul class="bulk-reasons">
+                      @for (motivo of error.motivos; track $index) {
+                        <li>{{ motivo }}</li>
+                      }
+                    </ul>
+                  </li>
+                }
+              </ul>
 
-                <tbody>
-                  @for (row of rows(); track row.fila) {
-                    <tr
-                      [class.bulk-table__row--error]="
-                        row.errores.length
-                      "
-                    >
-                      <td>{{ row.fila }}</td>
-                      <td>{{ row.codigo || '—' }}</td>
-                      <td>{{ row.nombre || '—' }}</td>
-                      <td>{{ row.categoria || '—' }}</td>
-                      <td>{{ formatPrice(row.precio) }}</td>
-                      <td>{{ row.stock ?? '—' }}</td>
-                      <td>{{ row.tallas || '—' }}</td>
-                      <td>{{ row.colores || '—' }}</td>
-                      <td>{{ formatStatus(row.estado) }}</td>
-                      <td>
-                        @if (row.errores.length) {
+              <!-- Tablet y escritorio: tabla -->
+              <div class="bulk-table-wrapper">
+                <table class="bulk-table">
+                  <thead>
+                    <tr>
+                      <th>Fila</th>
+                      <th>Código</th>
+                      <th>Motivo</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    @for (
+                      error of summary.errores;
+                      track $index
+                    ) {
+                      <tr class="bulk-table__row--error">
+                        <td>{{ error.fila }}</td>
+                        <td>{{ error.codigo || '—' }}</td>
+                        <td>
                           <ul class="bulk-reasons">
                             @for (
-                              motivo of row.errores;
+                              motivo of error.motivos;
                               track $index
                             ) {
                               <li>{{ motivo }}</li>
                             }
                           </ul>
-                        } @else {
-                          <span class="bulk-ok">
-                            <ion-icon
-                              name="checkmark-circle-outline"
-                              aria-hidden="true"
-                            ></ion-icon>
-                            Lista
-                          </span>
-                        }
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <p class="bulk-ok">
+                Todos los productos se registraron
+                correctamente.
+              </p>
+            }
           </section>
 
           <section class="bulk-actions">
             <button
               type="button"
               class="bulk-button bulk-button--secondary"
-              [disabled]="uploading()"
               (click)="reset()"
             >
-              Cambiar archivo
+              <ion-icon
+                name="refresh-outline"
+                aria-hidden="true"
+              ></ion-icon>
+              Cargar otro archivo
             </button>
 
             <button
               type="button"
               class="bulk-button"
-              [disabled]="
-                uploading() || !validRows().length
-              "
-              (click)="confirmUpload()"
+              (click)="goToProducts()"
             >
-              <ion-icon
-                name="cloud-upload-outline"
-                aria-hidden="true"
-              ></ion-icon>
-              {{
-                uploading()
-                  ? 'Registrando...'
-                  : 'Registrar ' +
-                    validRows().length +
-                    ' productos'
-              }}
+              Ver mis productos
             </button>
           </section>
         }
-
-        @case ('result') {
-          @if (result(); as summary) {
-            <section class="bulk-card">
-              <div class="bulk-card__heading">
-                <span class="bulk-card__number">
-                  <ion-icon
-                    name="checkmark-circle-outline"
-                    aria-hidden="true"
-                  ></ion-icon>
-                </span>
-
-                <div>
-                  <h2>Resultado de la carga</h2>
-                  <p>{{ fileName() }}</p>
-                </div>
-              </div>
-
-              <div class="bulk-result">
-                <article>
-                  <strong>{{ summary.totalRecibidos }}</strong>
-                  <span>Total recibidos</span>
-                </article>
-                <article class="bulk-result--ok">
-                  <strong>{{ summary.registrados }}</strong>
-                  <span>Registrados</span>
-                </article>
-                <article class="bulk-result--bad">
-                  <strong>{{ summary.rechazados }}</strong>
-                  <span>Rechazados</span>
-                </article>
-              </div>
-
-              @if (summary.errores.length) {
-                <h3 class="bulk-subtitle">
-                  Filas rechazadas
-                </h3>
-
-                <div class="bulk-table-wrapper">
-                  <table class="bulk-table">
-                    <thead>
-                      <tr>
-                        <th>Fila</th>
-                        <th>Código</th>
-                        <th>Motivo</th>
-                      </tr>
-                    </thead>
-
-                    <tbody>
-                      @for (
-                        error of summary.errores;
-                        track $index
-                      ) {
-                        <tr class="bulk-table__row--error">
-                          <td>{{ error.fila }}</td>
-                          <td>{{ error.codigo || '—' }}</td>
-                          <td>
-                            <ul class="bulk-reasons">
-                              @for (
-                                motivo of error.motivos;
-                                track $index
-                              ) {
-                                <li>{{ motivo }}</li>
-                              }
-                            </ul>
-                          </td>
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                </div>
-              } @else {
-                <p class="bulk-ok">
-                  Todos los productos se registraron
-                  correctamente.
-                </p>
-              }
-            </section>
-
-            <section class="bulk-actions">
-              <button
-                type="button"
-                class="bulk-button bulk-button--secondary"
-                (click)="reset()"
-              >
-                <ion-icon
-                  name="refresh-outline"
-                  aria-hidden="true"
-                ></ion-icon>
-                Cargar otro archivo
-              </button>
-
-              <button
-                type="button"
-                class="bulk-button"
-                (click)="goToProducts()"
-              >
-                Ver mis productos
-              </button>
-            </section>
-          }
-        }
       }
-    </div>
+    }
   </main>
 </ion-content>

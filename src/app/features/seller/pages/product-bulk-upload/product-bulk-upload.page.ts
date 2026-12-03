@@ -19,6 +19,7 @@ import {
   alertCircleOutline,
   arrowBackOutline,
   checkmarkCircleOutline,
+  chevronDownOutline,
   cloudUploadOutline,
   documentTextOutline,
   downloadOutline,
@@ -46,12 +47,14 @@ import {
 import {
   ALLOWED_BULK_EXTENSIONS,
   BULK_COLUMNS,
+  BulkColumn,
   downloadBulkTemplate,
   MAX_BULK_FILE_SIZE_BYTES,
   MAX_BULK_ROWS,
   ParsedBulkRow,
   parseBulkRecords,
   readSpreadsheet,
+  REQUIRED_BULK_COLUMNS,
   toBulkRequestItem,
 } from './product-bulk-parser';
 
@@ -140,11 +143,16 @@ export class ProductBulkUploadPage
       alertCircleOutline,
       arrowBackOutline,
       checkmarkCircleOutline,
+      chevronDownOutline,
       cloudUploadOutline,
       documentTextOutline,
       downloadOutline,
       refreshOutline,
     });
+  }
+
+  isRequiredColumn(column: BulkColumn): boolean {
+    return REQUIRED_BULK_COLUMNS.includes(column);
   }
 
   ngOnInit(): void {
