@@ -202,6 +202,19 @@ export const routes: Routes = [
           ),
       },
       {
+        // Misma AccountPage que /mi-cuenta, dentro
+        // del layout del vendedor: abrir la cuenta
+        // no cambia el modo ni la barra inferior.
+        path: 'mi-cuenta',
+        loadComponent: () =>
+          import(
+            './features/account/pages/account/account.page'
+          ).then(
+            (module) =>
+              module.AccountPage,
+          ),
+      },
+      {
         path: '',
         redirectTo: 'inicio',
         pathMatch: 'full',

@@ -1,5 +1,6 @@
 import {
   computed,
+  inject,
   Injectable,
   signal,
 } from '@angular/core';
@@ -18,6 +19,9 @@ import {
   RefreshTokenRequest,
   RefreshTokenResponse,
 } from '@features/auth/models/auth.models';
+import {
+  AppModeService,
+} from '@features/auth/services/app-mode';
 
 @Injectable({
   providedIn: 'root',
@@ -28,6 +32,9 @@ export class AuthService {
 
   private readonly storageKey =
     'gamarra-auth-session';
+
+  private readonly appMode =
+    inject(AppModeService);
 
   private readonly sessionSignal =
     signal<AuthSession | null>(
@@ -152,6 +159,7 @@ export class AuthService {
   clearSession(): void {
     this.sessionSignal.set(null);
     localStorage.removeItem(this.storageKey);
+    this.appMode.clear();
   }
 
   private saveSession(

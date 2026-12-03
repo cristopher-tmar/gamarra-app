@@ -1,6 +1,7 @@
 import {
   Component,
   computed,
+  inject,
 } from '@angular/core';
 import {
   Router,
@@ -29,6 +30,12 @@ import {
   AuthService,
 } from '@features/auth/services/auth';
 import {
+  AppModeService,
+} from '@features/auth/services/app-mode';
+import {
+  CatalogInvalidationService,
+} from '@features/catalog/services/catalog-invalidation';
+import {
   UiBottomNavComponent,
   UiBottomNavItem,
 } from '@shared/components/ui-bottom-nav/ui-bottom-nav.component';
@@ -49,6 +56,12 @@ import {
   ],
 })
 export class SellerLayoutComponent {
+  private readonly appMode =
+    inject(AppModeService);
+
+  private readonly catalogInvalidation =
+    inject(CatalogInvalidationService);
+
   menuOpen = false;
 
   readonly navigationItems:
@@ -76,7 +89,9 @@ export class SellerLayoutComponent {
       {
         label: 'Mi cuenta',
         icon: 'person-circle-outline',
-        route: '/mi-cuenta',
+        // Dentro del layout del vendedor: abrir la
+        // cuenta no cambia el modo.
+        route: '/vendedor/mi-cuenta',
       },
     ];
 
@@ -116,11 +131,15 @@ export class SellerLayoutComponent {
 
   goToAccount(): void {
     void this.router.navigate([
-      '/mi-cuenta',
+      '/vendedor/mi-cuenta',
     ]);
   }
 
+  /** Opción explícita "Ver app cliente". */
   goToCustomerApp(): void {
+    this.appMode.setMode('CLIENTE');
+    this.catalogInvalidation.invalidate();
+
     void this.router.navigate([
       '/catalogo',
     ]);
