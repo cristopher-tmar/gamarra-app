@@ -107,6 +107,32 @@ ion-content {
   margin-top: 0.875rem;
 }
 
+.catalog-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1.5rem 0 0;
+  color: var(--gamarra-text-secondary);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.catalog-more p {
+  margin: 0;
+}
+
+.catalog-more__button {
+  min-height: 44px;
+  padding: 0 1.25rem;
+  border: 1px solid var(--gamarra-brand-500);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--gamarra-brand-700);
+  font-weight: 700;
+  cursor: pointer;
+}
+
 @media (min-width: 48rem) {
   .catalog-page {
     padding-right: 1.5rem;

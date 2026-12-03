@@ -70,9 +70,36 @@
             [favorite]="isFavorite(product.id)" (favoriteChange)="toggleFavorite(product)" />
           }
         </div>
+
+        @if (loadMoreError) {
+        <div class="catalog-more" role="alert">
+          <p>No pudimos cargar más productos.</p>
+
+          <button type="button" class="catalog-more__button" (click)="retryLoadMore()">
+            Reintentar
+          </button>
+        </div>
+        } @else if (hasNextPage && !loadingMore) {
+        <!-- Alternativa cuando la pantalla es tan alta que no hay scroll -->
+        <div class="catalog-more">
+          <button type="button" class="catalog-more__button" (click)="loadMoreProducts()">
+            Ver más productos
+          </button>
+        </div>
+        } @else if (!hasNextPage) {
+        <p class="catalog-more catalog-more__end">
+          Ya viste todos los productos.
+        </p>
+        }
         }
 
       </section>
+
+      <ion-infinite-scroll threshold="200px" [disabled]="
+          loading || hasError || loadMoreError || !hasNextPage
+        " (ionInfinite)="loadMoreProducts($event)">
+        <ion-infinite-scroll-content loadingSpinner="crescent" loadingText="Cargando más productos..." />
+      </ion-infinite-scroll>
     </div>
   </main>
 

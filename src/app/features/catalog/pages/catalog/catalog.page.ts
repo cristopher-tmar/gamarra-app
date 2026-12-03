@@ -1,6 +1,7 @@
 import {
   ChangeDetectorRef,
   Component,
+  OnDestroy,
   OnInit,
 } from '@angular/core';
 import {
@@ -8,9 +9,13 @@ import {
 } from '@angular/router';
 import {
   finalize,
+  Subscription,
 } from 'rxjs';
 import {
+  InfiniteScrollCustomEvent,
   IonContent,
+  IonInfiniteScroll,
+  IonInfiniteScrollContent,
 } from '@ionic/angular';
 import {
   addIcons,
@@ -22,6 +27,7 @@ import {
 
 import {
   CatalogProduct,
+  CatalogQuery,
 } from '@features/catalog/models/catalog.models';
 import {
   CatalogService,
@@ -62,12 +68,18 @@ import {
 import {
   BehaviorEventsService,
 } from '@features/behavior-events/services/behavior-events';
+
+/** Productos solicitados por página. */
+export const CATALOG_PAGE_SIZE = 12;
+
 @Component({
   selector: 'app-catalog',
   templateUrl: './catalog.page.html',
   styleUrls: ['./catalog.page.scss'],
   imports: [
     IonContent,
+    IonInfiniteScroll,
+    IonInfiniteScrollContent,
     UiChipComponent,
     UiCoachmarkComponent,
     UiEmptyStateComponent,
@@ -79,11 +91,30 @@ import {
   ],
 })
 export class CatalogPage
-  implements OnInit {
+  implements OnInit, OnDestroy {
   products: CatalogProduct[] = [];
 
   loading = true;
   hasError = false;
+
+  /** Estado del scroll infinito. */
+  loadingMore = false;
+  loadMoreError = false;
+  hasNextPage = false;
+
+  private currentPage = 0;
+  private queryVersion = 0;
+  private pageSubscription?: Subscription;
+
+  /**
+   * Filtros con los que se cargó la primera
+   * página; las siguientes usan los mismos
+   * aunque el usuario siga escribiendo.
+   */
+  private activeQuery: Pick<
+    CatalogQuery,
+    'buscar' | 'categoria'
+  > = {};
 
   searchTerm = '';
   selectedCategory?: string;
@@ -125,6 +156,10 @@ export class CatalogPage
     this.loadFavorites();
   }
 
+  ngOnDestroy(): void {
+    this.pageSubscription?.unsubscribe();
+  }
+
   ionViewWillEnter(): void {
     this.showVisualSearchTutorial =
       localStorage.getItem(
@@ -137,24 +172,85 @@ export class CatalogPage
       .markForCheck();
   }
 
+  /**
+   * Reinicia la paginación con los filtros
+   * actuales y carga la primera página.
+   */
   loadProducts(): void {
+    // Invalida la consulta anterior: si su
+    // respuesta llega tarde, se descarta.
+    this.queryVersion++;
+    this.pageSubscription?.unsubscribe();
+
+    this.activeQuery = {
+      buscar:
+        this.searchTerm.trim() ||
+        undefined,
+      categoria:
+        this.selectedCategory ||
+        undefined,
+    };
+
+    this.products = [];
+    this.currentPage = 0;
+    this.hasNextPage = false;
+    this.loadingMore = false;
+    this.loadMoreError = false;
     this.loading = true;
     this.hasError = false;
 
-    this.catalogService
+    this.fetchPage(1);
+  }
+
+  /** Solicita la siguiente página (scroll infinito). */
+  loadMoreProducts(
+    event?: InfiniteScrollCustomEvent,
+  ): void {
+    if (
+      this.loading ||
+      this.loadingMore ||
+      this.loadMoreError ||
+      !this.hasNextPage
+    ) {
+      void event?.target.complete();
+      return;
+    }
+
+    this.loadingMore = true;
+
+    this.fetchPage(
+      this.currentPage + 1,
+      event,
+    );
+  }
+
+  retryLoadMore(): void {
+    this.loadMoreError = false;
+    this.loadMoreProducts();
+  }
+
+  private fetchPage(
+    page: number,
+    event?: InfiniteScrollCustomEvent,
+  ): void {
+    const version = this.queryVersion;
+
+    this.pageSubscription = this.catalogService
       .getCatalog({
-        pagina: 1,
-        limite: 12,
-        buscar:
-          this.searchTerm.trim() ||
-          undefined,
-        categoria:
-          this.selectedCategory ||
-          undefined,
+        ...this.activeQuery,
+        pagina: page,
+        limite: CATALOG_PAGE_SIZE,
       })
       .pipe(
         finalize(() => {
+          void event?.target.complete();
+
+          if (version !== this.queryVersion) {
+            return;
+          }
+
           this.loading = false;
+          this.loadingMore = false;
 
           this.changeDetectorRef
             .markForCheck();
@@ -162,12 +258,44 @@ export class CatalogPage
       )
       .subscribe({
         next: (response) => {
-          this.products =
-            response.productos;
+          if (version !== this.queryVersion) {
+            return;
+          }
+
+          // Agrega sin duplicar: si el orden cambió
+          // entre páginas, un producto ya mostrado
+          // podría volver a llegar.
+          const loadedIds = new Set(
+            this.products.map(
+              (product) => product.id,
+            ),
+          );
+
+          this.products = [
+            ...this.products,
+            ...response.productos.filter(
+              (product) =>
+                !loadedIds.has(product.id),
+            ),
+          ];
+
+          this.currentPage = response.pagina;
+          this.hasNextPage =
+            response.tienePaginaSiguiente;
         },
         error: () => {
-          this.products = [];
-          this.hasError = true;
+          if (version !== this.queryVersion) {
+            return;
+          }
+
+          if (page === 1) {
+            this.products = [];
+            this.hasError = true;
+          } else {
+            // Se conservan los productos ya
+            // cargados y se permite reintentar.
+            this.loadMoreError = true;
+          }
         },
       });
   }
