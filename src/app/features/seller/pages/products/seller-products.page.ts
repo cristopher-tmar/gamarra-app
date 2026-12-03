@@ -1,5 +1,7 @@
 import {
+  ChangeDetectorRef,
   Component,
+  inject,
 } from '@angular/core';
 import {
   FormsModule,
@@ -15,6 +17,9 @@ import {
 import {
   addIcons,
 } from 'ionicons';
+import {
+  firstValueFrom,
+} from 'rxjs';
 import {
   addOutline,
   alertCircleOutline,
@@ -33,8 +38,10 @@ import {
   SellerProductStatus,
 } from '@features/seller/models/seller-product.models';
 import {
-  SellerDemoStoreService,
-} from '@features/seller/services/seller-demo-store';
+  getApiErrorMessage,
+  SellerProductsService,
+  toSellerProduct,
+} from '@features/seller/services/seller-products';
 import {
   UiConfirmService,
 } from '@shared/services/ui-confirm';
@@ -81,13 +88,17 @@ export class SellerProductsPage {
   readonly getStatus =
     getSellerProductStatus;
 
+  private readonly sellerProducts =
+    inject(SellerProductsService);
+
+  private readonly changeDetectorRef =
+    inject(ChangeDetectorRef);
+
   constructor(
     private readonly router:
       Router,
     private readonly route:
       ActivatedRoute,
-    private readonly demoStore:
-      SellerDemoStoreService,
     private readonly uiConfirm:
       UiConfirmService,
     private readonly uiToast:
@@ -119,10 +130,45 @@ export class SellerProductsPage {
     ) {
       this.selectedStatus = status;
     }
+
+    void this.loadProducts();
   }
 
-  get products(): SellerProduct[] {
-    return this.demoStore.products();
+  /** Productos persistidos en el API. */
+  products: SellerProduct[] = [];
+
+  loading = false;
+  loadError = false;
+
+  /**
+   * Siempre se recarga del API al entrar, para
+   * reflejar lo guardado en el formulario o en
+   * la carga masiva.
+   */
+  async loadProducts(): Promise<void> {
+    this.loading = true;
+    this.loadError = false;
+    this.changeDetectorRef.markForCheck();
+
+    try {
+      const products = await firstValueFrom(
+        this.sellerProducts.list(),
+      );
+
+      this.products = products.map(toSellerProduct);
+    } catch (error) {
+      this.loadError = true;
+
+      void this.uiToast.error(
+        getApiErrorMessage(
+          error,
+          'No pudimos cargar tus productos',
+        ),
+      );
+    } finally {
+      this.loading = false;
+      this.changeDetectorRef.markForCheck();
+    }
   }
 
   get filteredProducts():
@@ -167,18 +213,24 @@ export class SellerProductsPage {
   }
 
   get activeProducts(): number {
-    return this.demoStore
-      .statusCounts().ACTIVO;
+    return this.countByStatus('ACTIVO');
   }
 
   get lowStockProducts(): number {
-    return this.demoStore
-      .statusCounts().STOCK_BAJO;
+    return this.countByStatus('STOCK_BAJO');
   }
 
   get outOfStockProducts(): number {
-    return this.demoStore
-      .statusCounts().AGOTADO;
+    return this.countByStatus('AGOTADO');
+  }
+
+  private countByStatus(
+    status: SellerProductStatus,
+  ): number {
+    return this.products.filter(
+      (product) =>
+        getSellerProductStatus(product) === status,
+    ).length;
   }
 
   statusLabel(
@@ -233,18 +285,26 @@ export class SellerProductsPage {
     }
 
     try {
-      this.demoStore.deleteProduct(
-        product.id,
+      await firstValueFrom(
+        this.sellerProducts.remove(product.id),
+      );
+
+      this.products = this.products.filter(
+        (item) => item.id !== product.id,
       );
 
       void this.uiToast.success(
-        // MODO DEMO: 'Producto eliminado (modo demo)',
         'Producto eliminado correctamente',
       );
-    } catch {
+    } catch (error) {
       void this.uiToast.error(
-        'No pudimos eliminar el producto',
+        getApiErrorMessage(
+          error,
+          'No pudimos eliminar el producto',
+        ),
       );
+    } finally {
+      this.changeDetectorRef.markForCheck();
     }
   }
 }

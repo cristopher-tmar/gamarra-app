@@ -194,7 +194,14 @@
           </article>
           } @empty {
           <div class="seller-products__empty">
-            @if (products.length) {
+            @if (loading) {
+            Cargando productos...
+            } @else if (loadError) {
+            No pudimos cargar tus productos.
+            <button type="button" class="seller-products__retry" (click)="loadProducts()">
+              Reintentar
+            </button>
+            } @else if (products.length) {
             No encontramos productos con los filtros
             seleccionados.
             } @else {

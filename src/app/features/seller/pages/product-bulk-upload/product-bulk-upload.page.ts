@@ -34,9 +34,6 @@ import {
   SellerStore,
 } from '@features/seller/models/seller-product-api.models';
 import {
-  SellerDemoStoreService,
-} from '@features/seller/services/seller-demo-store';
-import {
   getApiErrorMessage,
   SellerProductsService,
 } from '@features/seller/services/seller-products';
@@ -88,9 +85,6 @@ export class ProductBulkUploadPage
 
   private readonly sellerProducts =
     inject(SellerProductsService);
-
-  private readonly demoStore =
-    inject(SellerDemoStoreService);
 
   private readonly uiToast =
     inject(UiToastService);
@@ -319,10 +313,6 @@ export class ProductBulkUploadPage
         ),
       );
 
-      this.addRegisteredToSellerList(
-        response.productosRegistrados,
-      );
-
       // Las filas rechazadas en la vista previa
       // no se envían, pero forman parte del
       // resultado del archivo.
@@ -393,52 +383,5 @@ export class ProductBulkUploadPage
     }
 
     return status ? 'Activo' : 'Inactivo';
-  }
-
-  /**
-   * La lista "Mis productos" aún se alimenta del
-   * almacenamiento local: se agregan ahí los
-   * productos registrados en el API.
-   */
-  private addRegisteredToSellerList(
-    registered: {
-      fila: number;
-      id: number;
-    }[],
-  ): void {
-    const rowsByLine = new Map(
-      this.rows().map((row) => [row.fila, row]),
-    );
-
-    try {
-      for (const product of registered) {
-        const row = rowsByLine.get(product.fila);
-
-        if (!row) {
-          continue;
-        }
-
-        this.demoStore.createProduct(
-          {
-            nombre: row.nombre,
-            codigo: row.codigo,
-            categoria: row.categoria,
-            descripcion: row.descripcion,
-            precio: row.precio ?? 0,
-            stock: row.stock ?? 0,
-            marca: row.marca,
-            material: row.material,
-            tallas: row.tallas,
-            colores: row.colores,
-            activo: row.estado ?? true,
-            consentimientoIa: false,
-            imageUrl: null,
-          },
-          product.id,
-        );
-      }
-    } catch {
-      /* La lista local es secundaria. */
-    }
   }
 }

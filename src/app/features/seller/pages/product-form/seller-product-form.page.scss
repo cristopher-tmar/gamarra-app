@@ -176,44 +176,92 @@ ion-content {
   font-size: 12px;
 }
 
-.product-image-preview {
+.product-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.product-gallery__item {
   position: relative;
-  width: min(100%, 360px);
   overflow: hidden;
-  margin: 0 auto;
-  border-radius: 17px;
+  border-radius: 14px;
   background: #efeff2;
   aspect-ratio: 4 / 5;
 }
 
-.product-image-preview img {
+.product-gallery__item--new {
+  outline: 2px dashed #b9a9fb;
+  outline-offset: -2px;
+}
+
+.product-gallery__item img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.product-image-preview button {
+.product-gallery__item button {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  top: 6px;
+  right: 6px;
   display: grid;
-  width: 38px;
-  height: 38px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   border: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   background: rgba(25, 25, 28, 0.82);
   color: #ffffff;
+  cursor: pointer;
 }
 
-.product-image-change {
-  display: block;
-  margin: 13px auto 0;
-  border: 0;
-  background: transparent;
+.product-gallery__badge {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(25, 25, 28, 0.82);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.product-gallery__badge--new {
+  background: #6c4df6;
+}
+
+.product-gallery__badge--warning {
+  background: #b97008;
+}
+
+.product-gallery__add {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 120px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1.5px dashed #cfc6fb;
+  border-radius: 14px;
+  background: #faf9ff;
   color: #6546e5;
-  font-weight: 800;
+  font: inherit;
+  font-weight: 700;
   cursor: pointer;
+  aspect-ratio: 4 / 5;
+}
+
+.product-gallery__hint {
+  margin: 10px 0 0;
+  color: #86838f;
+  font-size: 12px;
 }
 
 .form-grid {
@@ -421,8 +469,19 @@ ion-content {
 
 .form-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 10px;
+}
+
+.form-actions__status {
+  flex: 1 1 100%;
+  margin: 0;
+  color: #6546e5;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: right;
 }
 
 .form-actions button {

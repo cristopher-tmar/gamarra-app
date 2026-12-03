@@ -71,41 +71,106 @@
               #imageInput
               type="file"
               accept="image/jpeg,image/png,image/webp"
+              multiple
               hidden
               (change)="handleImageSelection($event)"
             />
 
-            @if (imagePreviewUrl) {
-              <div class="product-image-preview">
-                <img
-                  [src]="imagePreviewUrl"
-                  alt="Vista previa del producto"
-                />
+            @if (hasImages) {
+              <ul class="product-gallery">
+                @for (
+                  image of existingImages;
+                  track image.id
+                ) {
+                  <li class="product-gallery__item">
+                    <img
+                      [src]="image.url"
+                      [alt]="image.nombreOriginal ?? 'Fotografía del producto'"
+                    />
 
-                <button
-                  type="button"
-                  aria-label="Eliminar imagen"
-                  (click)="removeImage(imageInput)"
-                >
-                  <ion-icon
-                    name="trash-outline"
-                    aria-hidden="true"
-                  ></ion-icon>
-                </button>
-              </div>
+                    @if (imageStatusLabel(image); as status) {
+                      <span
+                        class="product-gallery__badge product-gallery__badge--warning"
+                        [title]="image.mensajeError ?? ''"
+                      >
+                        {{ status }}
+                      </span>
+                    } @else if (image.principal) {
+                      <span class="product-gallery__badge">
+                        Principal
+                      </span>
+                    }
 
-              <button
-                type="button"
-                class="product-image-change"
-                (click)="selectImage(imageInput)"
-              >
-                Cambiar fotografía
-              </button>
+                    <button
+                      type="button"
+                      aria-label="Quitar fotografía"
+                      [disabled]="saving"
+                      (click)="removeExistingImage(image)"
+                    >
+                      <ion-icon
+                        name="trash-outline"
+                        aria-hidden="true"
+                      ></ion-icon>
+                    </button>
+                  </li>
+                }
+
+                @for (
+                  image of newImages;
+                  track image.previewUrl
+                ) {
+                  <li class="product-gallery__item product-gallery__item--new">
+                    <img
+                      [src]="image.previewUrl"
+                      [alt]="image.file.name"
+                    />
+
+                    <span class="product-gallery__badge product-gallery__badge--new">
+                      Nueva
+                    </span>
+
+                    <button
+                      type="button"
+                      aria-label="Quitar fotografía nueva"
+                      [disabled]="saving"
+                      (click)="removeNewImage(image)"
+                    >
+                      <ion-icon
+                        name="close-outline"
+                        aria-hidden="true"
+                      ></ion-icon>
+                    </button>
+                  </li>
+                }
+
+                <li>
+                  <button
+                    type="button"
+                    class="product-gallery__add"
+                    aria-label="Agregar fotografías"
+                    [disabled]="saving"
+                    (click)="selectImage(imageInput)"
+                  >
+                    <ion-icon
+                      name="add-outline"
+                      aria-hidden="true"
+                    ></ion-icon>
+                    Agregar
+                  </button>
+                </li>
+              </ul>
+
+              @if (newImages.length) {
+                <p class="product-gallery__hint">
+                  Las fotografías nuevas se subirán al
+                  guardar.
+                </p>
+              }
             } @else {
               <button
                 type="button"
                 class="product-image-upload"
-                [disabled]="processingImage"
+                [disabled]="loadingProduct || saving"
                 (click)="selectImage(imageInput)"
               >
                 <span class="product-image-upload__icon">
@@ -117,9 +182,9 @@
 
                 <strong>
                   {{
-                    processingImage
-                      ? 'Procesando imagen...'
-                      : 'Seleccionar fotografía'
+                    loadingProduct
+                      ? 'Cargando fotografías...'
+                      : 'Seleccionar fotografías'
                   }}
                 </strong>
 
@@ -379,7 +444,7 @@
                 <h2>Consentimiento para IA</h2>
 
                 <p>
-                  Necesario para procesar la imagen.
+                  Necesario para subir fotografías nuevas.
                 </p>
               </div>
             </div>
@@ -432,10 +497,16 @@
               Cancelar
             </button>
 
+            @if (saving && saveStep) {
+              <p class="form-actions__status" role="status">
+                {{ saveStep }}
+              </p>
+            }
+
             <button
               type="submit"
               class="form-actions__save"
-              [disabled]="saving || processingImage"
+              [disabled]="saving || loadingProduct"
             >
               <ion-icon
                 name="save-outline"

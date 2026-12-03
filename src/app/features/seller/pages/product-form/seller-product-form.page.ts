@@ -5,6 +5,7 @@ import {
   ChangeDetectorRef,
   Component,
   inject,
+  OnDestroy,
   OnInit,
 } from '@angular/core';
 import {
@@ -25,8 +26,10 @@ import {
   addIcons,
 } from 'ionicons';
 import {
+  addOutline,
   arrowBackOutline,
   checkmarkCircleOutline,
+  closeOutline,
   cloudUploadOutline,
   imageOutline,
   informationCircleOutline,
@@ -39,19 +42,16 @@ import {
 } from 'rxjs';
 
 import {
-  CreatedSellerProduct,
   CreateSellerProductRequest,
+  SellerApiImage,
+  SellerApiProduct,
   SellerStore,
+  UpdateSellerProductRequest,
 } from '@features/seller/models/seller-product-api.models';
-import {
-  SellerProductInput,
-} from '@features/seller/models/seller-product.models';
-import {
-  SellerDemoStoreService,
-} from '@features/seller/services/seller-demo-store';
 import {
   buildProductAttributes,
   getApiErrorMessage,
+  ImageSyncResult,
   SellerProductsService,
 } from '@features/seller/services/seller-products';
 import {
@@ -67,12 +67,11 @@ const ALLOWED_IMAGE_TYPES = [
   'image/webp',
 ];
 
-/**
- * Lado máximo de la imagen guardada en la demo.
- * Se reduce para no exceder la cuota de
- * localStorage.
- */
-const STORED_IMAGE_MAX_SIDE = 640;
+/** Fotografía elegida que aún no se sube al API. */
+interface PendingImage {
+  file: File;
+  previewUrl: string;
+}
 
 @Component({
   selector:
@@ -89,28 +88,38 @@ const STORED_IMAGE_MAX_SIDE = 640;
   ],
 })
 export class SellerProductFormPage
-  implements OnInit {
+  implements OnInit, OnDestroy {
   private readonly sellerProducts =
     inject(SellerProductsService);
 
-  imagePreviewUrl?: string;
+  /** Imágenes ya guardadas en el API (sin las retiradas). */
+  existingImages: SellerApiImage[] = [];
 
-  /**
-   * Archivo original seleccionado. Es el que se
-   * envía al API; la vista previa es una versión
-   * reducida.
-   */
-  selectedImageFile?: File;
+  /** Imágenes guardadas que el usuario quitó. */
+  removedImageIds: number[] = [];
+
+  /** Archivos nuevos, pendientes de subir. */
+  newImages: PendingImage[] = [];
 
   saving = false;
   saved = false;
-  processingImage = false;
+  saveStep = '';
+
+  loadingProduct = false;
 
   stores: SellerStore[] = [];
   loadingStores = false;
   storesError = false;
 
-  readonly categories = [
+  /**
+   * Id real del producto creado en esta pantalla.
+   * Si la imagen falla tras crear el producto, el
+   * siguiente intento actualiza en vez de crear
+   * un duplicado.
+   */
+  private createdProductId: number | null = null;
+
+  categories = [
     'Polos',
     'Poleras',
     'Casacas',
@@ -218,14 +227,15 @@ export class SellerProductFormPage
           nonNullable: true,
         },
       ),
+      /**
+       * Obligatorio solo cuando hay fotografías
+       * nuevas que se procesarán con IA.
+       */
       consentimientoIa:
         new FormControl(
           false,
           {
             nonNullable: true,
-            validators: [
-              Validators.requiredTrue,
-            ],
           },
         ),
     });
@@ -235,16 +245,16 @@ export class SellerProductFormPage
       ActivatedRoute,
     private readonly router:
       Router,
-    private readonly demoStore:
-      SellerDemoStoreService,
     private readonly uiToast:
       UiToastService,
     private readonly changeDetectorRef:
       ChangeDetectorRef,
   ) {
     addIcons({
+      addOutline,
       arrowBackOutline,
       checkmarkCircleOutline,
+      closeOutline,
       cloudUploadOutline,
       imageOutline,
       informationCircleOutline,
@@ -256,17 +266,22 @@ export class SellerProductFormPage
 
   ngOnInit(): void {
     if (this.isEditMode) {
-      // La edición sigue en modo demo y no
-      // necesita tienda.
+      // El producto ya pertenece a una tienda.
       this.productForm.controls.tiendaId
         .disable();
 
-      this.loadProduct();
+      void this.loadProduct();
 
       return;
     }
 
     void this.loadStores();
+  }
+
+  ngOnDestroy(): void {
+    for (const image of this.newImages) {
+      URL.revokeObjectURL(image.previewUrl);
+    }
   }
 
   async loadStores(): Promise<void> {
@@ -297,6 +312,7 @@ export class SellerProductFormPage
     }
   }
 
+  /** Id del producto en la ruta (/productos/:id/editar). */
   get productId(): number | null {
     const value =
       this.route.snapshot.paramMap
@@ -324,9 +340,17 @@ export class SellerProductFormPage
   }
 
   get submitLabel(): string {
-    return this.isEditMode
+    return this.isEditMode ||
+      this.createdProductId !== null
       ? 'Guardar cambios'
       : 'Registrar producto';
+  }
+
+  get hasImages(): boolean {
+    return (
+      this.existingImages.length > 0 ||
+      this.newImages.length > 0
+    );
   }
 
   selectImage(
@@ -384,88 +408,118 @@ export class SellerProductFormPage
     return 'Valor no válido';
   }
 
-  async handleImageSelection(
+  /**
+   * Guarda el `File` original para enviarlo al
+   * API; la vista previa es una URL temporal.
+   */
+  handleImageSelection(
     event: Event,
-  ): Promise<void> {
+  ): void {
     const input =
       event.target as HTMLInputElement;
 
-    const file =
-      input.files?.[0];
+    for (const file of Array.from(input.files ?? [])) {
+      if (
+        !ALLOWED_IMAGE_TYPES.includes(file.type)
+      ) {
+        void this.uiToast.error(
+          `${file.name}: selecciona una imagen JPG, PNG o WebP`,
+        );
+        continue;
+      }
 
-    if (!file) {
-      return;
+      if (file.size > MAX_IMAGE_SIZE_BYTES) {
+        void this.uiToast.error(
+          `${file.name}: la imagen supera el máximo de 10 MB`,
+        );
+        continue;
+      }
+
+      if (this.isDuplicateFile(file)) {
+        void this.uiToast.warning(
+          `${file.name} ya está en el producto`,
+        );
+        continue;
+      }
+
+      this.newImages = [
+        ...this.newImages,
+        {
+          file,
+          previewUrl: URL.createObjectURL(file),
+        },
+      ];
     }
 
-    if (
-      !ALLOWED_IMAGE_TYPES.includes(file.type)
-    ) {
-      void this.uiToast.error(
-        'Selecciona una imagen JPG, PNG o WebP',
-      );
-      input.value = '';
-      return;
-    }
-
-    if (file.size > MAX_IMAGE_SIZE_BYTES) {
-      void this.uiToast.error(
-        'La imagen supera el máximo de 10 MB',
-      );
-      input.value = '';
-      return;
-    }
-
-    this.processingImage = true;
-
-    try {
-      this.imagePreviewUrl =
-        await resizeImageToDataUrl(file);
-      this.selectedImageFile = file;
-    } catch {
-      void this.uiToast.error(
-        'No pudimos procesar la imagen',
-      );
-    } finally {
-      this.processingImage = false;
-      input.value = '';
-      this.changeDetectorRef.markForCheck();
-    }
-  }
-
-  removeImage(
-    input: HTMLInputElement,
-  ): void {
-    this.imagePreviewUrl = undefined;
-    this.selectedImageFile = undefined;
     input.value = '';
+    this.changeDetectorRef.markForCheck();
   }
 
-  saveProduct(): void {
+  removeExistingImage(
+    image: SellerApiImage,
+  ): void {
+    this.existingImages =
+      this.existingImages.filter(
+        (item) => item.id !== image.id,
+      );
+
+    this.removedImageIds = [
+      ...this.removedImageIds,
+      image.id,
+    ];
+  }
+
+  removeNewImage(
+    image: PendingImage,
+  ): void {
+    URL.revokeObjectURL(image.previewUrl);
+
+    this.newImages = this.newImages.filter(
+      (item) => item !== image,
+    );
+  }
+
+  imageStatusLabel(
+    image: SellerApiImage,
+  ): string | null {
+    switch (image.estadoProcesamiento) {
+      case 'PENDIENTE':
+      case 'PROCESANDO':
+        return 'Procesando';
+      case 'ERROR':
+        return 'Sin procesar';
+      default:
+        return null;
+    }
+  }
+
+  /**
+   * Guardado completo:
+   *   1. POST /productos o PATCH /productos/:id
+   *   2. DELETE de las imágenes retiradas
+   *   3. POST /productos/:id/imagenes por archivo nuevo
+   *   4. GET /productos/:id con lo persistido
+   *   5. Regreso a la lista, que se recarga del API
+   */
+  async saveProduct(): Promise<void> {
     if (
       this.saving ||
-      this.processingImage
+      this.loadingProduct
     ) {
       return;
     }
 
-    if (!this.isEditMode) {
-      void this.createInApi();
-      return;
-    }
-
-    const codigoControl =
-      this.productForm.controls.codigo;
+    const consent =
+      this.productForm.controls.consentimientoIa;
 
     if (
-      codigoControl.value.trim() &&
-      this.demoStore.isCodeTaken(
-        codigoControl.value,
-        this.productId,
-      )
+      this.newImages.length &&
+      !consent.value
     ) {
-      codigoControl.setErrors({
-        duplicate: true,
+      consent.setErrors({
+        required: true,
       });
+      consent.markAsTouched();
     }
 
     if (this.productForm.invalid) {
@@ -481,48 +535,93 @@ export class SellerProductFormPage
 
     this.saving = true;
     this.saved = false;
+    this.setStep('Guardando datos del producto...');
 
-    const {
-      tiendaId: _tiendaId,
-      ...formValues
-    } = this.productForm.getRawValue();
-
-    const input: SellerProductInput = {
-      ...formValues,
-      imageUrl:
-        this.imagePreviewUrl ?? null,
-    };
+    // 1. Datos del producto
+    let productId: number;
 
     try {
-      if (this.productId !== null) {
-        this.demoStore.updateProduct(
-          this.productId,
-          input,
-        );
-      } else {
-        this.demoStore.createProduct(input);
-      }
+      productId = await this.persistProduct();
     } catch (error) {
-      this.saving = false;
-
-      void this.uiToast.error(
-        isQuotaError(error)
-          ? 'No hay espacio en el almacenamiento local. Usa una imagen más liviana.'
-          : 'No pudimos guardar el producto',
-      );
-
+      this.handleProductError(error);
       return;
     }
 
+    // 2 y 3. Imágenes
+    const removedIds = this.removedImageIds;
+    const files = this.newImages.map(
+      (image) => image.file,
+    );
+
+    let sync: ImageSyncResult = {
+      deleteErrors: [],
+      uploadErrors: [],
+    };
+
+    if (removedIds.length || files.length) {
+      this.setStep(
+        files.length
+          ? 'Subiendo fotografías...'
+          : 'Actualizando fotografías...',
+      );
+
+      sync = await this.sellerProducts.syncImages(
+        productId,
+        removedIds,
+        files,
+      );
+    }
+
+    // 4. Resultado persistido
+    this.setStep('Verificando lo guardado...');
+
+    let persisted: SellerApiProduct | null = null;
+
+    try {
+      persisted = await firstValueFrom(
+        this.sellerProducts.getById(productId),
+      );
+    } catch {
+      /* Se informa abajo como error parcial. */
+    }
+
     this.saving = false;
+    this.saveStep = '';
+
+    const problems = this.describeProblems(
+      sync,
+      persisted,
+    );
+
+    if (persisted) {
+      this.applyPersisted(persisted, sync);
+    }
+
+    if (problems.length || !persisted) {
+      void this.uiToast.warning(
+        [
+          ...problems,
+          ...(persisted
+            ? []
+            : ['No pudimos confirmar los cambios guardados. Recarga la página.']),
+        ].join(' '),
+        8000,
+      );
+
+      this.changeDetectorRef.markForCheck();
+      return;
+    }
+
+    // 5. Éxito total: la lista se recarga del API
     this.saved = true;
 
     void this.uiToast.success(
       this.isEditMode
-        // MODO DEMO: '... (modo demo)'
         ? 'Cambios guardados correctamente'
         : 'Producto registrado correctamente',
     );
+
+    this.changeDetectorRef.markForCheck();
 
     window.setTimeout(() => {
       void this.router.navigate([
@@ -537,270 +636,252 @@ export class SellerProductFormPage
     ]);
   }
 
-  /**
-   * Registro real: crea el producto en el API y,
-   * si hay fotografía, la sube a continuación
-   * (Supabase + embedding).
-   */
-  private async createInApi(): Promise<void> {
-    if (this.productForm.invalid) {
-      this.productForm
-        .markAllAsTouched();
+  private async persistProduct(): Promise<number> {
+    const values =
+      this.productForm.getRawValue();
 
-      void this.uiToast.warning(
-        'Revisa los campos marcados antes de guardar',
-      );
-
-      return;
-    }
-
-    const {
-      tiendaId,
-      consentimientoIa: _consentimientoIa,
-      ...values
-    } = this.productForm.getRawValue();
-
-    const request: CreateSellerProductRequest = {
-      tiendaId: Number(tiendaId),
+    const common = {
       codigo: values.codigo.trim().toUpperCase(),
       nombre: values.nombre.trim(),
       categoria: values.categoria,
-      descripcion:
-        values.descripcion.trim() || undefined,
       precio:
         Math.round(Number(values.precio) * 100) / 100,
       stock: Math.trunc(Number(values.stock)),
-      atributos: buildProductAttributes(values),
       estado: values.activo,
     };
 
-    this.saving = true;
-    this.saved = false;
+    const existingId =
+      this.productId ?? this.createdProductId;
 
-    let product: CreatedSellerProduct;
+    if (existingId !== null) {
+      const changes: UpdateSellerProductRequest = {
+        ...common,
+        descripcion:
+          values.descripcion.trim() || null,
+        // {} limpia atributos que el usuario borró.
+        atributos:
+          buildProductAttributes(values) ?? {},
+      };
 
-    try {
-      product = await firstValueFrom(
-        this.sellerProducts.create(request),
-      );
-    } catch (error) {
-      this.saving = false;
-
-      if (
-        error instanceof HttpErrorResponse &&
-        error.status === 409
-      ) {
-        this.productForm.controls.codigo
-          .setErrors({
-            duplicate: true,
-          });
-        this.productForm.controls.codigo
-          .markAsTouched();
-      }
-
-      void this.uiToast.error(
-        getApiErrorMessage(
-          error,
-          'No pudimos registrar el producto',
+      await firstValueFrom(
+        this.sellerProducts.update(
+          existingId,
+          changes,
         ),
       );
 
-      this.changeDetectorRef.markForCheck();
-
-      return;
+      return existingId;
     }
 
-    let imageUploaded = false;
+    const request: CreateSellerProductRequest = {
+      ...common,
+      tiendaId: Number(values.tiendaId),
+      descripcion:
+        values.descripcion.trim() || undefined,
+      atributos: buildProductAttributes(values),
+    };
 
-    if (this.selectedImageFile) {
-      try {
-        await firstValueFrom(
-          this.sellerProducts.uploadImage(
-            product.id,
-            this.selectedImageFile,
-          ),
-        );
-
-        imageUploaded = true;
-      } catch (error) {
-        void this.uiToast.warning(
-          `Producto registrado, pero no se pudo subir la imagen: ${getApiErrorMessage(
-            error,
-            'error desconocido',
-          )}`,
-          6000,
-        );
-      }
-    }
-
-    this.addToSellerList(
-      {
-        ...values,
-        codigo: request.codigo,
-        consentimientoIa: true,
-        imageUrl: imageUploaded
-          ? this.imagePreviewUrl ?? null
-          : null,
-      },
-      product.id,
+    const created = await firstValueFrom(
+      this.sellerProducts.create(request),
     );
 
+    this.createdProductId = created.id;
+
+    return created.id;
+  }
+
+  private handleProductError(
+    error: unknown,
+  ): void {
     this.saving = false;
-    this.saved = true;
+    this.saveStep = '';
 
     if (
-      imageUploaded ||
-      !this.selectedImageFile
+      error instanceof HttpErrorResponse &&
+      error.status === 409
     ) {
-      void this.uiToast.success(
-        'Producto registrado correctamente',
-      );
+      this.productForm.controls.codigo
+        .setErrors({
+          duplicate: true,
+        });
+      this.productForm.controls.codigo
+        .markAsTouched();
     }
 
-    this.changeDetectorRef.markForCheck();
+    void this.uiToast.error(
+      getApiErrorMessage(
+        error,
+        'No pudimos guardar el producto',
+      ),
+    );
 
-    window.setTimeout(() => {
-      void this.router.navigate([
-        '/vendedor/productos',
-      ]);
-    }, 900);
+    this.changeDetectorRef.markForCheck();
   }
 
   /**
-   * La lista del vendedor aún se alimenta del
-   * almacenamiento local; se agrega ahí el
-   * producto ya registrado en el API para que
-   * aparezca en "Mis productos".
+   * Arma los mensajes de error parcial. Si una
+   * subida falló pero el API sí registró la
+   * imagen (por ejemplo, falló el servicio de
+   * visión), se informa como no procesada.
    */
-  private addToSellerList(
-    input: SellerProductInput,
-    catalogProductId: number,
-  ): void {
-    try {
-      this.demoStore.createProduct(
-        input,
-        catalogProductId,
-      );
-    } catch {
-      try {
-        // Sin espacio para la vista previa:
-        // se guarda sin imagen.
-        this.demoStore.createProduct(
-          {
-            ...input,
-            imageUrl: null,
-          },
-          catalogProductId,
-        );
-      } catch {
-        /* La lista local es secundaria. */
-      }
-    }
-  }
+  private describeProblems(
+    sync: ImageSyncResult,
+    persisted: SellerApiProduct | null,
+  ): string[] {
+    const problems: string[] = [];
 
-  private loadProduct(): void {
-    const product =
-      this.productId !== null
-        ? this.demoStore.getProduct(
-          this.productId,
-        )
+    for (const failure of sync.uploadErrors) {
+      const stored = persisted
+        ? findStoredImage(persisted, failure.file)
         : undefined;
 
-    if (!product) {
+      problems.push(
+        stored
+          ? `El producto se guardó y la imagen ${failure.file.name} se subió, pero no pudo procesarse: ${failure.message}.`
+          : `El producto se guardó, pero la imagen no pudo subirse: ${failure.message}.`,
+      );
+    }
+
+    for (const failure of sync.deleteErrors) {
+      problems.push(
+        `El producto se guardó, pero no se pudo quitar una imagen: ${failure.message}.`,
+      );
+    }
+
+    return problems;
+  }
+
+  /**
+   * Muestra lo que quedó guardado. Las imágenes
+   * que no llegaron al API siguen pendientes para
+   * reintentar.
+   */
+  private applyPersisted(
+    product: SellerApiProduct,
+    sync: ImageSyncResult,
+  ): void {
+    this.existingImages = product.imagenes;
+
+    const failedDeletes = new Set(
+      sync.deleteErrors.map(
+        (failure) => failure.imageId,
+      ),
+    );
+
+    this.removedImageIds =
+      this.removedImageIds.filter((id) =>
+        failedDeletes.has(id),
+      );
+
+    this.existingImages =
+      this.existingImages.filter(
+        (image) => !failedDeletes.has(image.id),
+      );
+
+    const pending = this.newImages.filter(
+      (image) =>
+        sync.uploadErrors.some(
+          (failure) => failure.file === image.file,
+        ) &&
+        !findStoredImage(product, image.file),
+    );
+
+    for (const image of this.newImages) {
+      if (!pending.includes(image)) {
+        URL.revokeObjectURL(image.previewUrl);
+      }
+    }
+
+    this.newImages = pending;
+  }
+
+  private async loadProduct(): Promise<void> {
+    const productId = this.productId;
+
+    if (productId === null) {
+      return;
+    }
+
+    this.loadingProduct = true;
+
+    try {
+      const product = await firstValueFrom(
+        this.sellerProducts.getById(productId),
+      );
+
+      const attributes = product.atributos ?? {};
+
+      if (
+        !this.categories.includes(product.categoria)
+      ) {
+        this.categories = [
+          ...this.categories,
+          product.categoria,
+        ];
+      }
+
+      this.productForm.patchValue({
+        tiendaId: product.tiendaId,
+        nombre: product.nombre,
+        codigo: product.codigo,
+        categoria: product.categoria,
+        descripcion: product.descripcion ?? '',
+        precio: Number(product.precio),
+        stock: product.stock,
+        marca: attributes.marca ?? '',
+        material: attributes.material ?? '',
+        tallas: (attributes.tallas ?? []).join(', '),
+        colores: (attributes.colores ?? []).join(', '),
+        activo: product.estado,
+      });
+
+      this.existingImages = product.imagenes;
+    } catch (error) {
       void this.uiToast.warning(
-        'El producto no existe o fue eliminado',
+        getApiErrorMessage(
+          error,
+          'El producto no existe o fue eliminado',
+        ),
       );
 
       void this.router.navigate([
         '/vendedor/productos',
       ]);
-
-      return;
+    } finally {
+      this.loadingProduct = false;
+      this.changeDetectorRef.markForCheck();
     }
+  }
 
-    this.productForm.patchValue({
-      nombre: product.nombre,
-      codigo: product.codigo,
-      categoria: product.categoria,
-      descripcion: product.descripcion,
-      precio: product.precio,
-      stock: product.stock,
-      marca: product.marca,
-      material: product.material,
-      tallas: product.tallas,
-      colores: product.colores,
-      activo: product.activo,
-      consentimientoIa:
-        product.consentimientoIa,
-    });
+  private isDuplicateFile(file: File): boolean {
+    return (
+      this.newImages.some(
+        (image) =>
+          image.file.name === file.name &&
+          image.file.size === file.size &&
+          image.file.lastModified === file.lastModified,
+      ) ||
+      this.existingImages.some(
+        (image) =>
+          image.nombreOriginal === file.name &&
+          image.tamanioBytes === file.size,
+      )
+    );
+  }
 
-    this.imagePreviewUrl =
-      product.imageUrl ?? undefined;
+  private setStep(step: string): void {
+    this.saveStep = step;
+    this.changeDetectorRef.markForCheck();
   }
 }
 
-function isQuotaError(
-  error: unknown,
-): boolean {
-  return (
-    error instanceof DOMException &&
-    (error.name === 'QuotaExceededError' ||
-      error.name === 'NS_ERROR_DOM_QUOTA_REACHED')
-  );
-}
-
-function resizeImageToDataUrl(
+function findStoredImage(
+  product: SellerApiProduct,
   file: File,
-): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const objectUrl =
-      URL.createObjectURL(file);
-
-    const image = new Image();
-
-    image.onload = () => {
-      const scale = Math.min(
-        1,
-        STORED_IMAGE_MAX_SIDE /
-          Math.max(image.width, image.height),
-      );
-
-      const canvas =
-        document.createElement('canvas');
-
-      canvas.width =
-        Math.round(image.width * scale);
-      canvas.height =
-        Math.round(image.height * scale);
-
-      const context =
-        canvas.getContext('2d');
-
-      URL.revokeObjectURL(objectUrl);
-
-      if (!context) {
-        reject(new Error('Canvas no disponible'));
-        return;
-      }
-
-      context.drawImage(
-        image,
-        0,
-        0,
-        canvas.width,
-        canvas.height,
-      );
-
-      resolve(
-        canvas.toDataURL('image/jpeg', 0.82),
-      );
-    };
-
-    image.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error('Imagen no válida'));
-    };
-
-    image.src = objectUrl;
-  });
+): SellerApiImage | undefined {
+  return product.imagenes.find(
+    (image) =>
+      image.nombreOriginal === file.name &&
+      image.tamanioBytes === file.size,
+  );
 }

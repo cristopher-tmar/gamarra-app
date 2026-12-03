@@ -629,3 +629,13 @@ ion-content {
     white-space: normal;
   }
 }
+.seller-products__retry {
+  display: block;
+  margin: 10px auto 0;
+  border: 0;
+  background: none;
+  color: #6c4df6;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}

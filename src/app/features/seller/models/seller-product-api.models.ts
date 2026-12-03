@@ -52,6 +52,61 @@ export interface CreatedSellerProduct {
   estado: boolean;
 }
 
+/** Cambios de `PATCH /productos/:id`. */
+export interface UpdateSellerProductRequest {
+  codigo?: string;
+  nombre?: string;
+  categoria?: string;
+  /** `null` borra la descripción. */
+  descripcion?: string | null;
+  precio?: number;
+  stock?: number;
+  atributos?: SellerProductAttributes;
+  estado?: boolean;
+}
+
+export type ImageProcessingStatus =
+  | 'PENDIENTE'
+  | 'PROCESANDO'
+  | 'PROCESADA'
+  | 'ERROR';
+
+/** Imagen persistida (`productoImagenSelect`). */
+export interface SellerApiImage {
+  id: number;
+  productoId: number;
+  url: string;
+  nombreOriginal: string | null;
+  mimeType: string | null;
+  tamanioBytes: number | null;
+  principal: boolean;
+  orden: number;
+  estado: boolean;
+  estadoProcesamiento: ImageProcessingStatus;
+  mensajeError: string | null;
+}
+
+/** Producto de `GET /productos` y `GET /productos/:id`. */
+export interface SellerApiProduct {
+  id: number;
+  tiendaId: number;
+  codigo: string;
+  nombre: string;
+  categoria: string;
+  descripcion: string | null;
+  /** Prisma serializa Decimal como texto. */
+  precio: string | number;
+  stock: number;
+  atributos: SellerProductAttributes | null;
+  estado: boolean;
+  fechaCreacion: string;
+  fechaModificacion: string;
+  imagenes: SellerApiImage[];
+  /** Solo en `GET /productos`. */
+  vistas?: number;
+  contactos?: number;
+}
+
 export interface UploadedProductImage {
   mensaje: string;
   imagenId: number;

@@ -6,7 +6,10 @@ import {
   inject,
   Injectable,
 } from '@angular/core';
-import { Observable } from 'rxjs';
+import {
+  firstValueFrom,
+  Observable,
+} from 'rxjs';
 
 import { environment } from '@environments/environment';
 import {
@@ -15,10 +18,71 @@ import {
   BulkProductRequestItem,
   CreatedSellerProduct,
   CreateSellerProductRequest,
+  SellerApiProduct,
   SellerProductAttributes,
   SellerStore,
+  UpdateSellerProductRequest,
   UploadedProductImage,
 } from '@features/seller/models/seller-product-api.models';
+import {
+  SellerProduct,
+} from '@features/seller/models/seller-product.models';
+
+export interface ImageSyncResult {
+  deleteErrors: {
+    imageId: number;
+    message: string;
+  }[];
+  uploadErrors: {
+    file: File;
+    message: string;
+  }[];
+}
+
+/**
+ * Convierte un producto del API al modelo que
+ * usa la lista del vendedor.
+ */
+export function toSellerProduct(
+  product: SellerApiProduct,
+): SellerProduct {
+  const attributes = product.atributos ?? {};
+
+  return {
+    id: product.id,
+    catalogProductId: product.id,
+    codigo: product.codigo,
+    nombre: product.nombre,
+    categoria: product.categoria,
+    descripcion: product.descripcion ?? '',
+    precio: Number(product.precio),
+    stock: product.stock,
+    marca: attributes.marca ?? '',
+    material: attributes.material ?? '',
+    tallas: (attributes.tallas ?? []).join(', '),
+    colores: (attributes.colores ?? []).join(', '),
+    activo: product.estado,
+    consentimientoIa: product.imagenes.length > 0,
+    imageUrl: getMainImage(product)?.url ?? null,
+    views: product.vistas ?? 0,
+    contacts: product.contactos ?? 0,
+    fechaCreacion: product.fechaCreacion,
+    fechaModificacion: product.fechaModificacion,
+  };
+}
+
+/** Imagen principal; si no hay, la primera por orden. */
+export function getMainImage(
+  product: Pick<SellerApiProduct, 'imagenes'>,
+) {
+  return (
+    product.imagenes.find((image) => image.principal) ??
+    [...product.imagenes].sort(
+      (a, b) => a.orden - b.orden,
+    )[0] ??
+    null
+  );
+}
 
 /**
  * Productos del vendedor conectados al API.
@@ -37,6 +101,21 @@ export class SellerProductsService {
     );
   }
 
+  /** Productos del vendedor autenticado. */
+  list(): Observable<SellerApiProduct[]> {
+    return this.http.get<SellerApiProduct[]>(
+      `${this.apiUrl}/productos`,
+    );
+  }
+
+  getById(
+    productId: number,
+  ): Observable<SellerApiProduct> {
+    return this.http.get<SellerApiProduct>(
+      `${this.apiUrl}/productos/${productId}`,
+    );
+  }
+
   create(
     product: CreateSellerProductRequest,
   ): Observable<CreatedSellerProduct> {
@@ -44,6 +123,80 @@ export class SellerProductsService {
       `${this.apiUrl}/productos`,
       product,
     );
+  }
+
+  update(
+    productId: number,
+    changes: UpdateSellerProductRequest,
+  ): Observable<SellerApiProduct> {
+    return this.http.patch<SellerApiProduct>(
+      `${this.apiUrl}/productos/${productId}`,
+      changes,
+    );
+  }
+
+  remove(productId: number): Observable<unknown> {
+    return this.http.delete(
+      `${this.apiUrl}/productos/${productId}`,
+    );
+  }
+
+  deleteImage(imageId: number): Observable<unknown> {
+    return this.http.delete(
+      `${this.apiUrl}/producto-imagenes/${imageId}`,
+    );
+  }
+
+  /**
+   * Sincroniza las imágenes de un producto ya
+   * guardado: primero elimina las retiradas y
+   * luego sube una por una las nuevas. No se
+   * detiene ante un error; devuelve qué falló
+   * y por qué para informarlo al usuario.
+   */
+  async syncImages(
+    productId: number,
+    removedImageIds: number[],
+    newFiles: File[],
+  ): Promise<ImageSyncResult> {
+    const result: ImageSyncResult = {
+      deleteErrors: [],
+      uploadErrors: [],
+    };
+
+    for (const imageId of removedImageIds) {
+      try {
+        await firstValueFrom(
+          this.deleteImage(imageId),
+        );
+      } catch (error) {
+        result.deleteErrors.push({
+          imageId,
+          message: getApiErrorMessage(
+            error,
+            'error desconocido',
+          ),
+        });
+      }
+    }
+
+    for (const file of newFiles) {
+      try {
+        await firstValueFrom(
+          this.uploadImage(productId, file),
+        );
+      } catch (error) {
+        result.uploadErrors.push({
+          file,
+          message: getApiErrorMessage(
+            error,
+            'error desconocido',
+          ),
+        });
+      }
+    }
+
+    return result;
   }
 
   uploadImage(
