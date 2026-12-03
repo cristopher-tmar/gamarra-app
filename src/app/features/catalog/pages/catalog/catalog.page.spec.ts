@@ -77,6 +77,77 @@ describe('CatalogPage (scroll infinito)', () => {
   let requests: PendingRequest[];
   let catalogPage: CatalogPage;
   let invalidation: CatalogInvalidationService;
+  let navigate: ReturnType<typeof vi.fn>;
+  let register: ReturnType<typeof vi.fn>;
+
+  const selections = () =>
+    register.mock.calls
+      .map(([event]) => event)
+      .filter(
+        (event) =>
+          event.tipo === 'RESULTADO_SELECCIONADO',
+      );
+
+  describe('selección de resultados de búsqueda por texto', () => {
+    it('registra término, posición y producto tras navegar', async () => {
+      catalogPage.searchProducts('polo');
+      respond(1, { ...page(1, [7, 8, 9], false), total: 3 });
+
+      catalogPage.openProduct(8);
+      await Promise.resolve();
+
+      expect(navigate).toHaveBeenCalledWith(['/catalogo', 8]);
+      expect(selections()).toEqual([
+        {
+          tipo: 'RESULTADO_SELECCIONADO',
+          productoId: 8,
+          terminoBusqueda: 'polo',
+          metadata: {
+            origen: 'BUSQUEDA_TEXTO',
+            posicionResultado: 2,
+            totalResultados: 3,
+            categoria: null,
+          },
+        },
+      ]);
+      // La búsqueda se registró por separado.
+      expect(register.mock.calls[0][0]).toMatchObject({
+        tipo: 'BUSQUEDA_TEXTO',
+        terminoBusqueda: 'polo',
+      });
+    });
+
+    it('no registra selección al abrir un producto sin búsqueda', async () => {
+      respond(0, page(1, [1, 2], false));
+
+      catalogPage.openProduct(2);
+      await Promise.resolve();
+
+      expect(navigate).toHaveBeenCalled();
+      expect(selections()).toEqual([]);
+    });
+
+    it('no registra selección si el producto no está en los resultados actuales', async () => {
+      catalogPage.searchProducts('polo');
+      respond(1, page(1, [7, 8], false));
+
+      catalogPage.openProduct(99);
+      await Promise.resolve();
+
+      expect(selections()).toEqual([]);
+    });
+
+    it('no registra selección si la navegación falla', async () => {
+      catalogPage.searchProducts('polo');
+      respond(1, page(1, [7], false));
+      navigate.mockResolvedValueOnce(false);
+
+      catalogPage.openProduct(7);
+      await Promise.resolve();
+
+      expect(selections()).toEqual([]);
+    });
+  });
 
   function respond(
     index: number,
@@ -100,6 +171,8 @@ describe('CatalogPage (scroll infinito)', () => {
 
   beforeEach(() => {
     requests = [];
+    navigate = vi.fn().mockResolvedValue(true);
+    register = vi.fn();
 
     const catalogService = {
       getCatalog: (query: CatalogQuery) => {
@@ -133,12 +206,14 @@ describe('CatalogPage (scroll infinito)', () => {
           {
             isAuthenticated: () => false,
           } as unknown as AuthService,
-          {} as Router,
+          {
+            navigate,
+          } as unknown as Router,
           {
             markForCheck: () => undefined,
           } as ChangeDetectorRef,
           {
-            register: () => undefined,
+            register,
           } as unknown as BehaviorEventsService,
         ),
     );

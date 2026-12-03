@@ -255,6 +255,12 @@
           }}
         </span>
       </a>
+
+      @if (!whatsappUrl) {
+        <p class="product-detail__whatsapp-note" role="note">
+          Esta tienda no tiene un número de WhatsApp válido registrado.
+        </p>
+      }
     </div>
   </div>
 }

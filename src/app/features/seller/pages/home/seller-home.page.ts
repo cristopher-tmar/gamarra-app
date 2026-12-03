@@ -1,6 +1,5 @@
 import {
   Component,
-  signal,
 } from '@angular/core';
 import {
   Router,
@@ -9,14 +8,6 @@ import {
   IonContent,
   IonIcon,
 } from '@ionic/angular';
-import {
-  catchError,
-  forkJoin,
-  map,
-  Observable,
-  of,
-  switchMap,
-} from 'rxjs';
 import {
   addIcons,
 } from 'ionicons';
@@ -33,15 +24,6 @@ import {
 } from 'ionicons/icons';
 
 import {
-  CatalogService,
-} from '@features/catalog/services/catalog';
-import {
-  ProductPrediction,
-} from '@features/dashboard/models/prediction.models';
-import {
-  PredictionsService,
-} from '@features/dashboard/services/predictions';
-import {
   getSellerProductStatus,
 } from '@features/seller/models/seller-product.models';
 import {
@@ -50,12 +32,6 @@ import {
 import {
   UiEmptyStateComponent,
 } from '@shared/components/ui-empty-state/ui-empty-state.component';
-import {
-  UiErrorStateComponent,
-} from '@shared/components/ui-error-state/ui-error-state.component';
-import {
-  UiSkeletonComponent,
-} from '@shared/components/ui-skeleton/ui-skeleton.component';
 
 interface SellerMetric {
   label: string;
@@ -68,20 +44,6 @@ interface SellerMetric {
     | 'warning'
     | 'neutral';
 }
-
-interface TopProduct {
-  position: number;
-  productId: number;
-  name: string;
-  category: string;
-  score: number;
-  interactions: number;
-  imageUrl: string | null;
-}
-
-/** Periodo usado para el ranking de Inicio. */
-const TOP_PRODUCTS_DAYS = 30;
-const TOP_PRODUCTS_LIMIT = 3;
 
 interface SellerAlert {
   productName: string;
@@ -103,8 +65,6 @@ interface SellerAlert {
     IonContent,
     IonIcon,
     UiEmptyStateComponent,
-    UiErrorStateComponent,
-    UiSkeletonComponent,
   ],
 })
 export class SellerHomePage {
@@ -192,27 +152,18 @@ export class SellerHomePage {
       });
   }
 
-  /**
-   * Ranking real: proviene del API de predicciones.
+  /*
+   * Etapa A: el ranking de "Productos con mayor
+   * interés" venía del resumen global de
+   * /predicciones (solo administrador). Se muestra
+   * "Analítica en actualización" hasta la etapa B.
    */
-  readonly topProducts =
-    signal<TopProduct[]>([]);
-
-  readonly topProductsLoading =
-    signal(true);
-
-  readonly topProductsError =
-    signal(false);
 
   constructor(
     private readonly router:
       Router,
     private readonly demoStore:
       SellerDemoStoreService,
-    private readonly predictionsService:
-      PredictionsService,
-    private readonly catalogService:
-      CatalogService,
   ) {
     addIcons({
       addOutline,
@@ -225,43 +176,6 @@ export class SellerHomePage {
       logoWhatsapp,
       trendingUpOutline,
     });
-  }
-
-  ionViewWillEnter(): void {
-    this.loadTopProducts();
-  }
-
-  loadTopProducts(): void {
-    this.topProductsLoading.set(true);
-    this.topProductsError.set(false);
-
-    this.predictionsService
-      .getSummary(TOP_PRODUCTS_DAYS)
-      .pipe(
-        map((response) =>
-          response.productosConMayorInteres
-            .slice(0, TOP_PRODUCTS_LIMIT),
-        ),
-        switchMap((products) =>
-          products.length
-            ? forkJoin(
-              products.map((product) =>
-                this.toTopProduct(product),
-              ),
-            )
-            : of([]),
-        ),
-      )
-      .subscribe({
-        next: (products) => {
-          this.topProducts.set(products);
-          this.topProductsLoading.set(false);
-        },
-        error: () => {
-          this.topProductsError.set(true);
-          this.topProductsLoading.set(false);
-        },
-      });
   }
 
   goToProducts(): void {
@@ -295,44 +209,4 @@ export class SellerHomePage {
     );
   }
 
-  openProduct(
-    productId: number,
-  ): void {
-    void this.router.navigate([
-      '/catalogo',
-      productId,
-    ]);
-  }
-
-  /**
-   * El ranking no incluye imágenes; se obtienen
-   * del detalle del catálogo. Si falla, se muestra
-   * la inicial de la categoría.
-   */
-  private toTopProduct(
-    product: ProductPrediction,
-  ): Observable<TopProduct> {
-    const base: TopProduct = {
-      position: product.posicion,
-      productId: product.productoId,
-      name: product.nombre,
-      category: product.categoria,
-      score: product.score,
-      interactions:
-        product.totalInteracciones,
-      imageUrl: null,
-    };
-
-    return this.catalogService
-      .getProductDetail(product.productoId)
-      .pipe(
-        map((response) => ({
-          ...base,
-          imageUrl:
-            response.producto.imagenPrincipal
-              ?.url ?? null,
-        })),
-        catchError(() => of(base)),
-      );
-  }
 }

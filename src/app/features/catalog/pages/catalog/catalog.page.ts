@@ -108,6 +108,9 @@ export class CatalogPage
 
   private currentPage = 0;
   private queryVersion = 0;
+
+  /** Total de resultados de la consulta activa. */
+  private totalResults = 0;
   private pageSubscription?: Subscription;
 
   private readonly catalogInvalidation =
@@ -344,6 +347,7 @@ export class CatalogPage
           // nuevos recibidos correctamente.
           if (page === 1) {
             this.loadedDataVersion = dataVersion;
+            this.totalResults = response.total;
           }
         },
         error: () => {
@@ -404,10 +408,70 @@ export class CatalogPage
   openProduct(
     productId: number,
   ): void {
-    void this.router.navigate([
-      '/catalogo',
-      productId,
-    ]);
+    // Se calcula antes de navegar: la lista puede
+    // cambiar después.
+    const selection =
+      this.getSearchSelection(productId);
+
+    void this.router
+      .navigate([
+        '/catalogo',
+        productId,
+      ])
+      .then((navigated) => {
+        if (navigated && selection) {
+          this.registerSearchSelection(
+            productId,
+            selection,
+          );
+        }
+      });
+  }
+
+  /**
+   * Posición del producto si se eligió entre los
+   * resultados de la búsqueda de texto activa;
+   * `null` si no hay búsqueda o no es un resultado.
+   */
+  private getSearchSelection(
+    productId: number,
+  ): { term: string; position: number } | null {
+    const term = this.activeQuery.buscar;
+
+    if (!term) {
+      return null;
+    }
+
+    const index = this.products.findIndex(
+      (product) => product.id === productId,
+    );
+
+    return index < 0
+      ? null
+      : {
+        term,
+        position: index + 1,
+      };
+  }
+
+  private registerSearchSelection(
+    productId: number,
+    selection: { term: string; position: number },
+  ): void {
+    this.behaviorEventsService.register({
+      tipo:
+        BehaviorEventType
+          .RESULTADO_SELECCIONADO,
+      productoId: productId,
+      terminoBusqueda: selection.term,
+      metadata: {
+        origen: 'BUSQUEDA_TEXTO',
+        posicionResultado: selection.position,
+        totalResultados: this.totalResults,
+        categoria:
+          this.activeQuery.categoria ?? null,
+      },
+    });
   }
 
   openVisualSearch(): void {

@@ -42,6 +42,13 @@ export interface RegisteredBehaviorEvent {
 
 export interface RegisterBehaviorEventResponse {
   mensaje: string;
+  /**
+   * `false` cuando el API descarta una vista
+   * repetida (misma identidad y producto en 30
+   * minutos); responde 200 y no es un error.
+   */
+  registrado: boolean;
+  duplicado: boolean;
   evento: RegisteredBehaviorEvent;
 }
 

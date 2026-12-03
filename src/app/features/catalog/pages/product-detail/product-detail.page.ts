@@ -35,6 +35,9 @@ import {
   BehaviorEventsService,
 } from '@features/behavior-events/services/behavior-events';
 import {
+  getProductWhatsappUrl,
+} from '@features/catalog/utils/whatsapp';
+import {
   ProductDetail,
 } from '@features/catalog/models/catalog.models';
 import {
@@ -135,36 +138,15 @@ export class ProductDetailPage
       : [];
   }
 
+  /**
+   * Teléfono real de la tienda dueña del producto
+   * (`tienda.telefono` de GET /catalogo/:id);
+   * `null` si no tiene un número válido.
+   */
   get whatsappUrl(): string | null {
-    const phone =
-      this.product?.tienda.telefono;
-
-    if (
-      !phone ||
-      !this.product
-    ) {
-      return null;
-    }
-
-    const normalizedPhone =
-      phone.replace(/\D/g, '');
-
-    /*const internationalPhone =
-      normalizedPhone.startsWith('51')
-        ? normalizedPhone
-        : `51${normalizedPhone}`;*/
-
-    const internationalPhone =
-      '51949281434';
-
-    const message =
-      `Hola, vi el producto "${this.product.nombre}" ` +
-      'en Gamarra App. ¿Podrían darme más información?';
-
-    return (
-      `https://wa.me/${internationalPhone}` +
-      `?text=${encodeURIComponent(message)}`
-    );
+    return this.product
+      ? getProductWhatsappUrl(this.product)
+      : null;
   }
 
   loadProduct(): void {
@@ -243,6 +225,10 @@ export class ProductDetailPage
       : String(value);
   }
 
+  /**
+   * Solo se registra el contacto cuando existe una
+   * URL válida y el enlace realmente se abre.
+   */
   contactByWhatsapp(): void {
     if (
       !this.product ||
