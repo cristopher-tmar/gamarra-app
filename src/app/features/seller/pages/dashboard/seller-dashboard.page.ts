@@ -4,6 +4,7 @@ import {
   inject,
   OnDestroy,
   signal,
+  viewChild,
 } from '@angular/core';
 import {
   IonContent,
@@ -33,6 +34,9 @@ import {
 import {
   UiSkeletonComponent,
 } from '@shared/components/ui-skeleton/ui-skeleton.component';
+import {
+  SellerForecastSectionComponent,
+} from '@features/seller/components/seller-forecast-section/seller-forecast-section.component';
 import {
   SellerTrendChartComponent,
 } from '@features/seller/components/seller-trend-chart/seller-trend-chart.component';
@@ -204,6 +208,7 @@ export function buildSummaryCards(
   imports: [
     IonContent,
     IonIcon,
+    SellerForecastSectionComponent,
     SellerTrendChartComponent,
     UiEmptyStateComponent,
     UiErrorStateComponent,
@@ -214,6 +219,10 @@ export class SellerDashboardPage
 implements OnDestroy {
   private readonly analytics =
     inject(SellerAnalyticsService);
+
+  /** Proyección (estimación); no depende del periodo histórico. */
+  private readonly forecastSection =
+    viewChild(SellerForecastSectionComponent);
 
   readonly periodOptions = PERIOD_OPTIONS;
 
@@ -302,7 +311,13 @@ implements OnDestroy {
    * ejemplo, después de usar el modo cliente).
    */
   ionViewWillEnter(): void {
+    this.refresh();
+  }
+
+  /** Histórico del periodo y proyección. */
+  refresh(): void {
     this.loadAll();
+    this.forecastSection()?.reload();
   }
 
   ngOnDestroy(): void {

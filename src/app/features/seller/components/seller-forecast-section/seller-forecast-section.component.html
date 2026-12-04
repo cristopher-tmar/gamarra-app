@@ -1,0 +1,316 @@
+<section class="forecast" aria-labelledby="forecast-title">
+  <header class="forecast__header">
+    <span class="forecast__tag">
+      <ion-icon name="sparkles-outline" aria-hidden="true"></ion-icon>
+      Estimación
+    </span>
+
+    <div>
+      <h2 id="forecast-title">Proyección</h2>
+
+      <p>
+        Estimación para los próximos 7 días basada en el
+        historial disponible. No predice ventas: anticipa el
+        interés (vistas, favoritos, contactos y selecciones).
+      </p>
+
+      @if (meta(); as info) {
+      <p class="forecast__meta">
+        <span>Generada: {{ info.generated }}</span>
+        <span>Historial: {{ info.history }}</span>
+        <span>Horizonte: {{ info.horizon }} ({{ info.horizonDays }} días)</span>
+      </p>
+      }
+    </div>
+  </header>
+
+  @if (forecasts.error(); as error) {
+  <app-ui-error-state
+    title="No pudimos calcular la proyección"
+    [description]="error"
+    [loading]="forecasts.loading()"
+    compact
+    (retry)="loadForecasts()"
+  />
+  } @else if (forecasts.data(); as data) {
+  @if (data.resumen.productos === 0) {
+  <app-ui-empty-state
+    title="Aún no tienes productos"
+    description="La proyección aparecerá cuando registres productos y reciban interacciones."
+    icon="sparkles-outline"
+    compact
+  />
+  } @else {
+  @if (evaluation(); as evaluationText) {
+  <div
+    class="forecast__evaluation"
+    [class.forecast__evaluation--pending]="!evaluationText.available"
+  >
+    <strong>{{ evaluationText.summary }}</strong>
+    @if (evaluationText.detail) {
+    <p>{{ evaluationText.detail }}</p>
+    }
+  </div>
+  }
+
+  @if (allInsufficient()) {
+  <p class="forecast__notice" role="status">
+    <ion-icon name="alert-circle-outline" aria-hidden="true"></ion-icon>
+    Ningún producto tiene historial suficiente todavía. Se
+    necesitan al menos 7 días de historial y 3 días con
+    interacciones para estimar el interés.
+  </p>
+  }
+
+  @if (hasTestData()) {
+  <p class="forecast__notice forecast__notice--test" role="note">
+    <ion-icon name="flask-outline" aria-hidden="true"></ion-icon>
+    Algunos productos incluyen eventos marcados como datos de
+    prueba. Están señalados en la lista.
+  </p>
+  }
+
+  <div class="forecast__grid">
+    <div class="forecast__products">
+      <div
+        class="forecast__filters"
+        role="group"
+        aria-label="Filtrar por tendencia"
+      >
+        @for (filter of filters; track filter.label) {
+        <button
+          type="button"
+          [class.forecast__filter--active]="trend() === filter.value"
+          [attr.aria-pressed]="trend() === filter.value"
+          (click)="selectTrend(filter.value)"
+        >
+          {{ filter.label }}
+          @if (countFor(filter.value) !== null) {
+          <span>{{ countFor(filter.value) }}</span>
+          }
+        </button>
+        }
+      </div>
+
+      @if (data.productos.length === 0) {
+      <app-ui-empty-state
+        title="Sin productos en este grupo"
+        description="Prueba con otro filtro de tendencia."
+        icon="sparkles-outline"
+        compact
+      />
+      } @else {
+      <ul class="forecast__list" [attr.aria-busy]="forecasts.loading()">
+        @for (product of data.productos; track product.productoId) {
+        <li class="forecast-item">
+          <div class="forecast-item__head">
+            <div class="forecast-item__image">
+              @if (hasImage(product.productoId, product.imagenPrincipal?.url)) {
+              <img
+                [src]="product.imagenPrincipal?.url"
+                [alt]="product.nombre"
+                loading="lazy"
+                (error)="markImageBroken(product.productoId)"
+              />
+              } @else {
+              <ion-icon
+                name="image-outline"
+                role="img"
+                aria-label="Producto sin fotografía"
+              ></ion-icon>
+              }
+            </div>
+
+            <div class="forecast-item__title">
+              <strong>{{ product.nombre }}</strong>
+              <small>{{ product.codigo }} · Stock: {{ formatCount(product.stock) }}</small>
+            </div>
+          </div>
+
+          <div class="forecast-item__badges">
+            <span
+              class="forecast-badge"
+              [class.forecast-badge--up]="product.tendencia.clasificacion === 'CRECIENTE'"
+              [class.forecast-badge--down]="product.tendencia.clasificacion === 'DECRECIENTE'"
+              [class.forecast-badge--muted]="product.tendencia.clasificacion === 'DATOS_INSUFICIENTES'"
+            >
+              <ion-icon [name]="trendIcons[product.tendencia.clasificacion]" aria-hidden="true"></ion-icon>
+              {{ trendLabels[product.tendencia.clasificacion] }}
+            </span>
+
+            @if (product.confianza; as confidence) {
+            <span class="forecast-badge forecast-badge--confidence" [attr.title]="confidenceHelp">
+              {{ confidenceLabels[confidence] }}
+            </span>
+            }
+
+            @if (product.riesgoStock.nivel) {
+            <span
+              class="forecast-badge forecast-badge--risk"
+              [class.forecast-badge--risk-high]="product.riesgoStock.nivel === 'ALTO'"
+            >
+              {{ riskLabels[product.riesgoStock.tipo] }}
+            </span>
+            }
+
+            @if (product.historial.eventosDePrueba > 0) {
+            <span class="forecast-badge forecast-badge--test">
+              <ion-icon name="flask-outline" aria-hidden="true"></ion-icon>
+              Datos de prueba
+            </span>
+            }
+          </div>
+
+          <dl class="forecast-item__values">
+            <div>
+              <dt>Últimos 7 días <em>(observado)</em></dt>
+              <dd>{{ formatDecimal(product.historial.interesReciente) }}</dd>
+            </div>
+
+            <div class="forecast-item__estimate">
+              <dt>Próximos 7 días <em>(estimado)</em></dt>
+              @if (product.pronostico; as forecast) {
+              <dd>
+                {{ formatDecimal(forecast.interesPronosticado) }}
+                <small>interés {{ forecast.nivel.toLowerCase() }}</small>
+              </dd>
+              } @else {
+              <dd class="forecast-item__none">Sin pronóstico</dd>
+              }
+            </div>
+          </dl>
+
+          <p class="forecast-item__note">
+            @if (product.pronostico) {
+            {{ describeExpectedChange(product.pronostico) }}
+            } @else {
+            {{ product.suficiencia.motivo }}
+            }
+          </p>
+
+          <a
+            class="forecast-item__link"
+            [routerLink]="['/vendedor/dashboard/producto', product.productoId]"
+          >
+            Ver detalle y explicación
+            <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon>
+          </a>
+        </li>
+        }
+      </ul>
+
+      @if (data.totalPaginas > 1) {
+      <nav class="forecast__pagination" aria-label="Páginas de la proyección">
+        <button
+          type="button"
+          [disabled]="data.pagina <= 1 || forecasts.loading()"
+          (click)="goToPage(data.pagina - 1)"
+        >
+          <ion-icon name="chevron-back-outline" aria-hidden="true"></ion-icon>
+          Anterior
+        </button>
+        <span>Página {{ data.pagina }} de {{ data.totalPaginas }}</span>
+        <button
+          type="button"
+          [disabled]="data.pagina >= data.totalPaginas || forecasts.loading()"
+          (click)="goToPage(data.pagina + 1)"
+        >
+          Siguiente
+          <ion-icon name="chevron-forward-outline" aria-hidden="true"></ion-icon>
+        </button>
+      </nav>
+      }
+      }
+    </div>
+
+    <aside class="forecast__recommendations" aria-labelledby="recommendations-title">
+      <h3 id="recommendations-title">Recomendaciones priorizadas</h3>
+      <p class="forecast__aside-help">
+        Reglas transparentes sobre la estimación, el stock
+        actual y las interacciones observadas.
+      </p>
+
+      @if (recommendations.error(); as error) {
+      <app-ui-error-state
+        title="No pudimos cargar las recomendaciones"
+        [description]="error"
+        [loading]="recommendations.loading()"
+        compact
+        (retry)="loadRecommendations()"
+      />
+      } @else if (recommendations.data(); as list) {
+      @if (list.recomendaciones.length === 0) {
+      <app-ui-empty-state
+        title="Sin recomendaciones por ahora"
+        description="Ninguna regla se activó con los datos actuales."
+        icon="sparkles-outline"
+        compact
+      />
+      } @else {
+      <ol class="recommendations">
+        @for (item of list.recomendaciones; track $index) {
+        <li
+          class="recommendation"
+          [class.recommendation--high]="item.prioridad === 'ALTA'"
+          [class.recommendation--medium]="item.prioridad === 'MEDIA'"
+        >
+          <span class="recommendation__priority">{{ priorityLabels[item.prioridad] }}</span>
+          <strong>{{ item.titulo }}</strong>
+          <small class="recommendation__product">{{ item.producto.nombre }}</small>
+          <p>{{ item.motivo }}</p>
+          <ul class="recommendation__evidence" aria-label="Evidencia">
+            @for (evidence of item.evidencia; track evidence) {
+            <li>{{ evidence }}</li>
+            }
+          </ul>
+          <small class="recommendation__limit">
+            {{ item.limitacion }}
+            Periodo analizado: {{ item.periodo.dias }} días · horizonte: {{ item.horizonteDias }} días.
+          </small>
+        </li>
+        }
+      </ol>
+      @if (list.total > list.recomendaciones.length) {
+      <p class="forecast__aside-help">
+        Se muestran {{ list.recomendaciones.length }} de {{ list.total }}.
+        Abre el detalle de cada producto para ver todas.
+      </p>
+      }
+      }
+      } @else {
+      <div aria-busy="true" aria-label="Cargando recomendaciones">
+        @for (item of [1, 2, 3]; track item) {
+        <app-ui-skeleton variant="rectangle" height="110px" />
+        }
+      </div>
+      }
+    </aside>
+  </div>
+
+  <details class="forecast__method">
+    <summary>¿Cómo se calcula?</summary>
+    <p><strong>{{ data.metodo.nombre }}.</strong> {{ data.metodo.variable }}</p>
+    <p>
+      Pesos: vista {{ data.metodo.pesos.vistas }} · selección desde
+      búsqueda {{ data.metodo.pesos.seleccionesBusqueda }} · favorito
+      {{ data.metodo.pesos.favoritos }} · contacto
+      {{ data.metodo.pesos.contactos }} · favorito eliminado
+      {{ data.metodo.pesos.favoritosEliminados }}.
+    </p>
+    <p>{{ confidenceHelp }}</p>
+    <ul>
+      @for (limit of data.metodo.limitaciones; track limit) {
+      <li>{{ limit }}</li>
+      }
+    </ul>
+  </details>
+  }
+  } @else {
+  <div class="forecast__loading" aria-busy="true" aria-label="Calculando la proyección">
+    <app-ui-skeleton variant="rectangle" height="70px" />
+    @for (item of [1, 2, 3]; track item) {
+    <app-ui-skeleton variant="rectangle" height="130px" />
+    }
+  </div>
+  }
+</section>

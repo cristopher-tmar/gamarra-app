@@ -1,0 +1,106 @@
+<div class="forecast-chart">
+  <div class="forecast-chart__toolbar">
+    <div class="forecast-chart__legend">
+      <span><i class="forecast-chart__key forecast-chart__key--observed" aria-hidden="true"></i>Interés observado</span>
+      @if (forecast().length) {
+      <span><i class="forecast-chart__key forecast-chart__key--estimated" aria-hidden="true"></i>Interés estimado</span>
+      }
+    </div>
+
+    <button
+      type="button"
+      class="forecast-chart__table-toggle"
+      [attr.aria-pressed]="showTable()"
+      (click)="toggleTable()"
+    >
+      {{ showTable() ? 'Ver gráfico' : 'Ver como tabla' }}
+    </button>
+  </div>
+
+  @if (!showTable()) {
+  <div class="forecast-chart__plot">
+    <svg
+      [attr.width]="width()"
+      [attr.height]="height"
+      [attr.viewBox]="'0 0 ' + width() + ' ' + height"
+      role="img"
+      [attr.aria-label]="'Interés diario: ' + history().length + ' días observados' + (forecast().length ? ' y ' + forecast().length + ' días estimados' : '') + '. Usa «Ver como tabla» para leer los valores.'"
+      (pointermove)="onPointerMove($event)"
+      (pointerleave)="clearHover()"
+    >
+      @if (todayX(); as x) {
+      <rect
+        class="forecast-chart__future"
+        [attr.x]="x"
+        [attr.y]="padding.top"
+        [attr.width]="width() - padding.right - x"
+        [attr.height]="height - padding.top - padding.bottom"
+      ></rect>
+      <line
+        class="forecast-chart__today"
+        [attr.x1]="x"
+        [attr.x2]="x"
+        [attr.y1]="padding.top"
+        [attr.y2]="height - padding.bottom"
+      ></line>
+      <text class="forecast-chart__today-label" [attr.x]="x + 4" [attr.y]="padding.top + 11">Hoy</text>
+      }
+
+      @for (tick of yTicks(); track tick.value) {
+      <line class="forecast-chart__grid" [attr.x1]="padding.left" [attr.x2]="width() - padding.right" [attr.y1]="tick.y" [attr.y2]="tick.y"></line>
+      <text class="forecast-chart__axis" [attr.x]="padding.left - 8" [attr.y]="tick.y + 4" text-anchor="end">{{ formatDecimal(tick.value) }}</text>
+      }
+
+      @for (tick of xTicks(); track tick.fecha) {
+      <text class="forecast-chart__axis" [attr.x]="tick.x" [attr.y]="height - 8" text-anchor="middle">{{ formatShortDate(tick.fecha) }}</text>
+      }
+
+      <path class="forecast-chart__line" [attr.d]="observedPath()"></path>
+      @if (estimatedPath()) {
+      <path class="forecast-chart__line forecast-chart__line--estimated" [attr.d]="estimatedPath()"></path>
+      }
+
+      @if (hovered(); as point) {
+      <line class="forecast-chart__crosshair" [attr.x1]="point.x" [attr.x2]="point.x" [attr.y1]="padding.top" [attr.y2]="height - padding.bottom"></line>
+      <circle class="forecast-chart__marker" [class.forecast-chart__marker--estimated]="point.kind === 'estimado'" [attr.cx]="point.x" [attr.cy]="point.y" r="4.5"></circle>
+      }
+    </svg>
+
+    @if (hovered(); as point) {
+    <div
+      class="forecast-chart__tooltip"
+      [class.forecast-chart__tooltip--right]="point.x > width() / 2"
+      [style.left.px]="point.x"
+    >
+      <strong>{{ formatShortDate(point.fecha) }}</strong>
+      <span>
+        {{ point.kind === 'estimado' ? 'Interés estimado' : 'Interés observado' }}:
+        <b>{{ formatDecimal(point.interes) }}</b>
+      </span>
+    </div>
+    }
+  </div>
+  } @else {
+  <div class="forecast-chart__table-wrapper">
+    <table class="forecast-chart__table">
+      <caption>Interés diario observado y estimado</caption>
+      <thead>
+        <tr>
+          <th scope="col">Día</th>
+          <th scope="col">Tipo</th>
+          <th scope="col">Interés</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (point of points(); track point.fecha) {
+        <tr [class.forecast-chart__row--estimated]="point.kind === 'estimado'">
+          <th scope="row">{{ formatShortDate(point.fecha) }}</th>
+          <td>{{ point.kind === 'estimado' ? 'Estimado' : 'Observado' }}</td>
+          <td>{{ formatDecimal(point.interes) }}</td>
+        </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  }
+</div>

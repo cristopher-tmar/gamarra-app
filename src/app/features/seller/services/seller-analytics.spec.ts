@@ -87,12 +87,46 @@ describe('SellerAnalyticsService', () => {
     request.flush({});
   });
 
+  it('proyección: 56 días de historial, horizonte 7 y filtro opcional', () => {
+    service.getForecasts({ page: 2, limit: 6, tendencia: null }).subscribe();
+    service.getForecasts({ page: 1, limit: 6, tendencia: 'CRECIENTE' }).subscribe();
+
+    const [sinFiltro, conFiltro] = http.match(
+      (req) => req.url === `${base}/predicciones`,
+    );
+
+    expect(sinFiltro.request.params.get('diasHistorico')).toBe('56');
+    expect(sinFiltro.request.params.get('horizonte')).toBe('7');
+    expect(sinFiltro.request.params.get('page')).toBe('2');
+    expect(sinFiltro.request.params.has('tendencia')).toBe(false);
+    expect(conFiltro.request.params.get('tendencia')).toBe('CRECIENTE');
+    sinFiltro.flush({});
+    conFiltro.flush({});
+  });
+
+  it('detalle y recomendaciones del vendedor', () => {
+    service.getProductForecast(15).subscribe();
+    service.getRecommendations(5).subscribe();
+
+    const detalle = http.expectOne(
+      (req) => req.url === `${base}/predicciones/15`,
+    );
+    const recomendaciones = http.expectOne(
+      (req) => req.url === `${base}/recomendaciones`,
+    );
+
+    expect(detalle.request.params.get('horizonte')).toBe('7');
+    expect(recomendaciones.request.params.get('limit')).toBe('5');
+    detalle.flush({});
+    recomendaciones.flush({});
+  });
+
   it('nunca llama al resumen global de administrador', () => {
     service.getSummary(7).subscribe();
     service.getSeries(7, 'dia').subscribe();
 
     http.expectNone(
-      (req) => req.url.includes('/predicciones'),
+      (req) => req.url.startsWith(`${environment.apiUrl}/predicciones`),
     );
     http.match(() => true).forEach(
       (request) => request.flush({}),

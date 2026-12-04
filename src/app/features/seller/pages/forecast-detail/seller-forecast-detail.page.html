@@ -1,0 +1,182 @@
+<ion-content [fullscreen]="true">
+  <main class="forecast-detail">
+    <div class="forecast-detail__container">
+      <a class="forecast-detail__back" routerLink="/vendedor/dashboard">
+        <ion-icon name="arrow-back-outline" aria-hidden="true"></ion-icon>
+        Volver al análisis
+      </a>
+
+      @if (detail.error(); as error) {
+      <app-ui-error-state
+        title="No pudimos cargar la proyección del producto"
+        [description]="error"
+        [loading]="detail.loading()"
+        (retry)="load()"
+      />
+      } @else if (detail.data(); as data) {
+      @let product = data.producto;
+
+      <header class="forecast-detail__header">
+        <div class="forecast-detail__image">
+          @if (product.imagenPrincipal && !imageBroken()) {
+          <img [src]="product.imagenPrincipal.url" [alt]="product.nombre" (error)="imageBroken.set(true)" />
+          } @else {
+          <ion-icon name="image-outline" role="img" aria-label="Producto sin fotografía"></ion-icon>
+          }
+        </div>
+
+        <div>
+          <span class="forecast-detail__eyebrow">Proyección del producto</span>
+          <h1>{{ product.nombre }}</h1>
+          <p>
+            {{ product.codigo }} · {{ product.categoria }} ·
+            {{ product.tienda.nombre }} · Stock: {{ formatCount(product.stock) }} ·
+            {{ product.estado ? 'Activo' : 'Inactivo' }}
+          </p>
+          @if (product.historial.eventosDePrueba > 0) {
+          <span class="forecast-detail__test">
+            <ion-icon name="flask-outline" aria-hidden="true"></ion-icon>
+            Incluye {{ countLabel(product.historial.eventosDePrueba, 'evento', 'eventos') }} marcados como datos de prueba
+          </span>
+          }
+        </div>
+      </header>
+
+      <!-- Lo observado -->
+      <section class="detail-block" aria-labelledby="observed-title">
+        <div class="detail-block__title">
+          <span class="detail-tag detail-tag--history">Histórico</span>
+          <h2 id="observed-title">Lo observado</h2>
+        </div>
+        <p class="detail-block__lead">
+          Interacciones reales registradas. Periodo: {{ formatPeriodRange(product.historial) }}
+          ({{ countLabel(product.historial.diasObservados, 'día completo', 'días completos') }}, hora de Lima).
+        </p>
+
+        <dl class="detail-metrics">
+          <div><dt>Vistas</dt><dd>{{ formatCount(product.historial.totales.vistas) }}</dd></div>
+          <div><dt>Favoritos</dt><dd>{{ formatCount(product.historial.totales.favoritos) }}</dd></div>
+          <div><dt>Favoritos eliminados</dt><dd>{{ formatCount(product.historial.totales.favoritosEliminados) }}</dd></div>
+          <div><dt>Contactos</dt><dd>{{ formatCount(product.historial.totales.contactos) }}</dd></div>
+          <div><dt>Selecciones desde búsquedas</dt><dd>{{ formatCount(product.historial.totales.seleccionesBusqueda) }}</dd></div>
+          <div><dt>Días con actividad</dt><dd>{{ formatCount(product.historial.diasConActividad) }} <small>({{ continuityPercent() }} %)</small></dd></div>
+          <div><dt>Interés últimos 7 días</dt><dd>{{ formatDecimal(product.historial.interesReciente) }}</dd></div>
+        </dl>
+
+        <app-seller-forecast-chart
+          [history]="data.serieHistorica"
+          [forecast]="data.pronosticoDiario"
+        />
+      </section>
+
+      <!-- Estimación -->
+      <section class="detail-block detail-block--estimate" aria-labelledby="estimate-title">
+        <div class="detail-block__title">
+          <span class="detail-tag detail-tag--estimate">
+            <ion-icon name="sparkles-outline" aria-hidden="true"></ion-icon>
+            Estimación
+          </span>
+          <h2 id="estimate-title">Próximos {{ data.periodo.horizonte.dias }} días</h2>
+        </div>
+        <p class="detail-block__lead">
+          Estimación basada en el historial disponible. Horizonte:
+          {{ formatPeriodRange(data.periodo.horizonte) }} · Generada: {{ generatedAt() }}
+        </p>
+
+        @if (product.pronostico; as forecast) {
+        <div class="estimate-grid">
+          <div class="estimate-card">
+            <span>Interés estimado</span>
+            <strong>{{ formatDecimal(forecast.interesPronosticado) }}</strong>
+            <small>Interés {{ forecast.nivel.toLowerCase() }} · {{ describeExpectedChange(forecast) }}</small>
+          </div>
+
+          <div class="estimate-card">
+            <span>Tendencia observada</span>
+            <strong class="estimate-card__trend">
+              <ion-icon [name]="trendIcons[product.tendencia.clasificacion]" aria-hidden="true"></ion-icon>
+              {{ trendLabels[product.tendencia.clasificacion] }}
+            </strong>
+            <small>{{ describeWeeklyChange(product.tendencia) }}</small>
+          </div>
+
+          @if (product.confianza; as confidence) {
+          <div class="estimate-card">
+            <span>Nivel de confianza</span>
+            <strong>{{ confidenceLabels[confidence] }}</strong>
+            <small>{{ confidenceHelp }}</small>
+          </div>
+          }
+        </div>
+
+        <p class="detail-block__note">
+          @if (product.validacion; as validation) {
+          Al pronosticar los últimos 7 días sin usarlos, el error medio fue
+          {{ formatDecimal(validation.mae) }} por día (WAPE {{ formatWape(validation.wape) }}).
+          } @else {
+          Sin validación retrospectiva: se necesitan al menos 28 días de historial.
+          }
+          @if (forecast.usaPatronSemanal) {
+          El reparto por día usa el patrón de cada día de la semana.
+          }
+        </p>
+        } @else {
+        <div class="detail-insufficient" role="status">
+          <strong>Datos insuficientes</strong>
+          <p>{{ product.suficiencia.motivo }}</p>
+          <p>No se muestra un pronóstico hasta reunir más historial.</p>
+        </div>
+        }
+      </section>
+
+      <!-- Riesgo de stock -->
+      <section class="detail-block" aria-labelledby="risk-title">
+        <h2 id="risk-title">Riesgo comercial de stock</h2>
+        <p class="detail-risk" [class.detail-risk--high]="product.riesgoStock.nivel === 'ALTO'" [class.detail-risk--medium]="product.riesgoStock.nivel === 'MEDIO'">
+          <strong>{{ riskLabels[product.riesgoStock.tipo] }}.</strong>
+          {{ product.riesgoStock.descripcion }}
+        </p>
+        <p class="detail-block__note">{{ product.riesgoStock.limitacion }}</p>
+      </section>
+
+      <!-- Recomendaciones -->
+      <section class="detail-block" aria-labelledby="rec-title">
+        <h2 id="rec-title">Recomendaciones</h2>
+        @if (product.recomendaciones.length === 0) {
+        <p class="detail-block__note">Ninguna regla se activó con los datos actuales.</p>
+        } @else {
+        <ul class="detail-recommendations">
+          @for (item of product.recomendaciones; track item.tipo) {
+          <li [class.detail-rec--high]="item.prioridad === 'ALTA'" [class.detail-rec--medium]="item.prioridad === 'MEDIA'">
+            <span>{{ priorityLabels[item.prioridad] }}</span>
+            <strong>{{ item.titulo }}</strong>
+            <p><b>Motivo:</b> {{ item.motivo }}</p>
+            <p><b>Evidencia:</b> {{ item.evidencia.join(' · ') }}</p>
+            <p><b>Periodo analizado:</b> {{ formatPeriodRange(item.periodo) }} · <b>Horizonte:</b> {{ item.horizonteDias }} días</p>
+            <p class="detail-rec__limit"><b>Limitación:</b> {{ item.limitacion }}</p>
+          </li>
+          }
+        </ul>
+        }
+      </section>
+
+      <!-- Limitaciones -->
+      <section class="detail-block" aria-labelledby="limits-title">
+        <h2 id="limits-title">Cómo se calcula y limitaciones</h2>
+        <p class="detail-block__note"><strong>{{ data.metodo.nombre }}.</strong> {{ data.metodo.variable }}</p>
+        <ul class="detail-limits">
+          @for (limit of data.metodo.limitaciones; track limit) {
+          <li>{{ limit }}</li>
+          }
+        </ul>
+      </section>
+      } @else {
+      <div class="forecast-detail__loading" aria-busy="true" aria-label="Cargando la proyección del producto">
+        <app-ui-skeleton variant="rectangle" height="90px" />
+        <app-ui-skeleton variant="rectangle" height="260px" />
+        <app-ui-skeleton variant="rectangle" height="160px" />
+      </div>
+      }
+    </div>
+  </main>
+</ion-content>

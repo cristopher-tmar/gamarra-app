@@ -19,7 +19,7 @@
           type="button"
           class="seller-dashboard__refresh"
           [disabled]="summary.loading() && series.loading() && products.loading()"
-          (click)="loadAll()"
+          (click)="refresh()"
         >
           <ion-icon name="refresh-outline" aria-hidden="true"></ion-icon>
           Actualizar
@@ -359,6 +359,9 @@
         </div>
         }
       </section>
+
+      <!-- Proyección: estimación, separada de lo observado -->
+      <app-seller-forecast-section />
     </div>
   </main>
 </ion-content>

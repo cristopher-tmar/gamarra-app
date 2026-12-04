@@ -182,6 +182,17 @@ export const routes: Routes = [
           ),
       },
       {
+        // Detalle de la proyección (estimación) de un producto propio.
+        path: 'dashboard/producto/:productoId',
+        loadComponent: () =>
+          import(
+            './features/seller/pages/forecast-detail/seller-forecast-detail.page'
+          ).then(
+            (module) =>
+              module.SellerForecastDetailPage,
+          ),
+      },
+      {
         path: 'dashboard',
         loadComponent: () =>
           import(

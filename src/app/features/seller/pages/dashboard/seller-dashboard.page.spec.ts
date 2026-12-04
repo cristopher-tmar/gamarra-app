@@ -10,6 +10,9 @@ import {
   ComponentFixture,
   TestBed,
 } from '@angular/core/testing';
+import {
+  provideRouter,
+} from '@angular/router';
 
 import { environment } from '@environments/environment';
 import {
@@ -17,6 +20,9 @@ import {
   testProduct,
   testProducts,
   testSeries,
+  testForecasts,
+  testProductForecast,
+  testRecommendations,
   testSummary,
 } from '@features/seller/testing/analytics-fixtures';
 
@@ -45,8 +51,19 @@ describe('SellerDashboardPage', () => {
     );
   }
 
+  /** Responde la proyección (sección propia del dashboard). */
+  function flushForecast(): void {
+    http.match((req) => req.url === `${base}/predicciones`).forEach(
+      (request) => request.flush(testForecasts([testProductForecast(1)])),
+    );
+    http.match((req) => req.url === `${base}/recomendaciones`).forEach(
+      (request) => request.flush(testRecommendations([])),
+    );
+  }
+
   /** Responde todo lo pendiente con una respuesta válida según el endpoint. */
   function flushPending(): void {
+    flushForecast();
     http.match(() => true).forEach((request) => {
       const url = request.request.url;
 
@@ -85,6 +102,7 @@ describe('SellerDashboardPage', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
+        provideRouter([]),
       ],
     });
 
@@ -95,6 +113,7 @@ describe('SellerDashboardPage', () => {
   });
 
   afterEach(() => {
+    flushForecast();
     page.ngOnDestroy();
     http.verify();
   });
@@ -234,8 +253,37 @@ describe('SellerDashboardPage', () => {
 
   it('nunca llama al resumen global de administrador', async () => {
     page.ionViewWillEnter();
-    http.expectNone((req) => req.url.includes('/predicciones'));
+    // Las rutas del vendedor (/vendedor/analitica/predicciones) sí se usan;
+    // el resumen global del administrador (/predicciones/resumen), nunca.
+    http.expectNone((req) => req.url.startsWith(`${environment.apiUrl}/predicciones`));
     await flushAll();
+  });
+
+  it('la proyección se muestra separada y se vuelve a pedir al regresar', async () => {
+    page.ionViewWillEnter();
+    await flushAll();
+    flushForecast();
+    await fixture.whenStable();
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('Analítica histórica');
+    expect(element.querySelector('app-seller-forecast-section')?.textContent).toContain(
+      'Estimación para los próximos 7 días',
+    );
+
+    page.ionViewWillEnter();
+    expect(http.match((req) => req.url === `${base}/predicciones`).length).toBe(1);
+    await flushAll();
+  });
+
+  it('cambiar el periodo histórico no recalcula la proyección', async () => {
+    page.ionViewWillEnter();
+    await flushAll();
+    flushForecast();
+
+    page.selectPeriod(7);
+    http.expectNone((req) => req.url === `${base}/predicciones`);
+    flushPending();
   });
 
   it('groupingForDays: diario hasta 30 días, semanal en 90', () => {
