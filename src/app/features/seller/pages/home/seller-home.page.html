@@ -8,6 +8,10 @@
                     </span>
 
                     <h1>Resumen de la tienda</h1>
+
+                    <p>
+                        Actividad real de tus productos en los últimos 30 días@if (periodLabel(); as label) {<span> ({{ label }})</span>}.
+                    </p>
                 </div>
 
                 <button type="button" class="seller-home__create" (click)="createProduct()">
@@ -17,17 +21,21 @@
                 </button>
             </header>
 
-            <section class="seller-home__metrics">
+            @if (summary.error(); as error) {
+            <div class="seller-home__block">
+                <app-ui-error-state title="No pudimos cargar el resumen" [description]="error"
+                    [loading]="summary.loading()" compact (retry)="loadSummary()" />
+            </div>
+            } @else if (summary.data()) {
+            <section class="seller-home__metrics" aria-label="Resumen de los últimos 30 días">
                 @for (
-                metric of metrics;
+                metric of metrics();
                 track metric.label
                 ) {
                 <article class="seller-metric" [class.seller-metric--primary]="
               metric.variant === 'primary'
             " [class.seller-metric--success]="
               metric.variant === 'success'
-            " [class.seller-metric--warning]="
-              metric.variant === 'warning'
             ">
                     <div class="seller-metric__header">
                         <span>
@@ -47,50 +55,86 @@
                 </article>
                 }
             </section>
+            } @else {
+            <section class="seller-home__metrics" aria-label="Cargando el resumen" aria-busy="true">
+                @for (item of [1, 2, 3, 4]; track item) {
+                <div class="seller-metric seller-metric--loading">
+                    <app-ui-skeleton width="60%" />
+                    <app-ui-skeleton width="40%" height="28px" />
+                    <app-ui-skeleton width="80%" />
+                </div>
+                }
+            </section>
+            }
 
             <section class="seller-home__main-grid">
-                <article class="seller-demand-card">
-                    <div class="seller-demand-card__heading">
+                <article class="seller-panel">
+                    <div class="seller-section-heading">
                         <div>
-                            <span>Tendencia principal</span>
+                            <h2>Productos con mayor interés</h2>
 
-                            <h2>Demanda creciente en Polos</h2>
+                            <p>
+                                Más interacciones en los últimos 30 días.
+                            </p>
                         </div>
 
-                        <span class="seller-demand-card__badge">
-                            Alta
-                        </span>
+                        <button type="button" (click)="goToDashboard()">
+                            Ver análisis completo
+                        </button>
                     </div>
 
-                    <div class="seller-demand-card__result">
-                        <span class="seller-demand-card__trend-icon">
-                            <ion-icon name="trending-up-outline" aria-hidden="true"></ion-icon>
-                        </span>
-
-                        <div>
-                            <strong>+24%</strong>
-
-                            <span>
-                                interés estimado para los próximos
-                                7 días
+                    <div class="seller-top-products">
+                        @if (topProducts.error(); as error) {
+                        <app-ui-error-state title="No pudimos cargar el ranking" [description]="error"
+                            [loading]="topProducts.loading()" compact (retry)="loadTopProducts()" />
+                        } @else if (topProducts.data()) {
+                        @if (rankedProducts().length === 0) {
+                        <app-ui-empty-state title="Aún sin interacciones"
+                            description="Cuando los clientes vean, guarden o consulten tus productos, aparecerán aquí."
+                            icon="bar-chart-outline" compact />
+                        } @else {
+                        @for (
+                        product of rankedProducts();
+                        track product.productoId;
+                        let index = $index
+                        ) {
+                        <div class="seller-top-product">
+                            <span class="seller-top-product__position">
+                                {{ index + 1 }}
                             </span>
+
+                            @if (hasImage(product.productoId, product.imagenPrincipal?.url)) {
+                            <img [src]="product.imagenPrincipal?.url" [alt]="product.nombre" loading="lazy"
+                                (error)="markImageBroken(product.productoId)" />
+                            } @else {
+                            <span class="seller-top-product__placeholder">
+                                <ion-icon name="image-outline" role="img"
+                                    aria-label="Producto sin fotografía"></ion-icon>
+                            </span>
+                            }
+
+                            <div class="seller-top-product__content">
+                                <strong>{{ product.nombre }}</strong>
+
+                                <small>
+                                    {{ countLabel(product.vistas, 'vista', 'vistas') }} ·
+                                    {{ countLabel(product.contactos, 'contacto', 'contactos') }}
+                                </small>
+                            </div>
+
+                            <div class="seller-top-product__score">
+                                <strong>{{ formatCount(product.interacciones) }}</strong>
+                                <small>{{ product.interacciones === 1 ? 'interacción' : 'interacciones' }}</small>
+                            </div>
                         </div>
+                        }
+                        }
+                        } @else {
+                        @for (item of [1, 2, 3]; track item) {
+                        <app-ui-skeleton variant="rectangle" height="66px" />
+                        }
+                        }
                     </div>
-
-                    <div class="seller-demand-card__recommendation">
-                        <strong>Recomendación</strong>
-
-                        <p>
-                            Prioriza la reposición de polos oversize
-                            en colores marrón y beige.
-                        </p>
-                    </div>
-
-                    <button type="button" (click)="goToDashboard()">
-                        Ver análisis completo
-
-                        <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon>
-                    </button>
                 </article>
 
                 <article class="seller-quick-card">
@@ -127,98 +171,17 @@
                             </span>
 
                             <div>
-                                <strong>Análisis predictivo</strong>
+                                <strong>Análisis de la tienda</strong>
 
                                 <small>
-                                    Consultar tendencias y scores
+                                    Métricas por periodo y por producto
                                 </small>
                             </div>
 
                             <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon>
                         </button>
-
-                        <!-- <button type="button" (click)="goToAlerts()">
-                            <span>
-                                <ion-icon name="alert-circle-outline" aria-hidden="true"></ion-icon>
-                            </span>
-
-                            <div>
-                                <strong>Alertas de inventario</strong>
-
-                                <small>
-                                    Revisar stock y reposición
-                                </small>
-                            </div>
-
-                            <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon>
-                        </button> -->
                     </div>
                 </article>
-            </section>
-
-            <section class="seller-home__bottom-grid">
-                <article class="seller-panel">
-                    <div class="seller-section-heading">
-                        <div>
-                            <h2>Productos con mayor interés</h2>
-                        </div>
-                    </div>
-
-                    <!--
-                        Etapa A: el ranking venía del resumen
-                        global de /predicciones (solo para
-                        administradores). El ranking propio de
-                        la tienda se conectará en la etapa B.
-                    -->
-                    <div class="seller-top-products">
-                        <app-ui-empty-state title="Analítica en actualización"
-                            description="Pronto verás aquí el interés en tus propios productos."
-                            icon="bar-chart-outline" compact />
-                    </div>
-                </article>
-
-                <!-- <article class="seller-panel">
-                    <div class="seller-section-heading">
-                        <div>
-                            <h2>Alertas recientes</h2>
-
-                            <p>
-                                Recomendaciones para tu inventario.
-                            </p>
-                        </div>
-
-                        <button type="button" (click)="goToAlerts()">
-                            Ver todas
-                        </button>
-                    </div>
-
-                    <div class="seller-alerts">
-                        @for (
-                        alert of alerts;
-                        track alert.productName
-                        ) {
-                        <article class="seller-alert">
-                            <span class="seller-alert__level" [class.seller-alert__level--urgent]="
-                    alert.level === 'URGENTE'
-                  " [class.seller-alert__level--restock]="
-                    alert.level === 'REPONER'
-                  ">
-                                {{ alert.level }}
-                            </span>
-
-                            <div>
-                                <strong>
-                                    {{ alert.productName }}
-                                </strong>
-
-                                <p>
-                                    {{ alert.message }}
-                                </p>
-                            </div>
-                        </article>
-                        }
-                    </div>
-                </article> -->
             </section>
         </div>
     </main>

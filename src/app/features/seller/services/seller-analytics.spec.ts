@@ -1,0 +1,101 @@
+import {
+  provideHttpClient,
+} from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
+import {
+  TestBed,
+} from '@angular/core/testing';
+
+import { environment } from '@environments/environment';
+
+import { SellerAnalyticsService } from './seller-analytics';
+
+const base =
+  `${environment.apiUrl}/vendedor/analitica`;
+
+describe('SellerAnalyticsService', () => {
+  let service: SellerAnalyticsService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
+
+    service = TestBed.inject(SellerAnalyticsService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    http.verify();
+  });
+
+  it('pide el resumen con dias y sin identificar al vendedor en la URL', () => {
+    service.getSummary(30).subscribe();
+
+    const request = http.expectOne(
+      (req) => req.url === `${base}/resumen`,
+    );
+
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.keys()).toEqual(['dias']);
+    expect(request.request.params.get('dias')).toBe('30');
+    request.flush({});
+  });
+
+  it('pide la serie con dias y agrupacion', () => {
+    service.getSeries(90, 'semana').subscribe();
+
+    const request = http.expectOne(
+      (req) => req.url === `${base}/serie`,
+    );
+
+    expect(request.request.params.get('dias')).toBe('90');
+    expect(request.request.params.get('agrupacion')).toBe('semana');
+    request.flush({});
+  });
+
+  it('envía al API la paginación y el orden de productos', () => {
+    service.getProducts({
+      dias: 7,
+      page: 2,
+      limit: 10,
+      orden: 'contactos',
+      direccion: 'asc',
+    }).subscribe();
+
+    const request = http.expectOne(
+      (req) => req.url === `${base}/productos`,
+    );
+
+    expect(request.request.params.keys().sort()).toEqual([
+      'dias',
+      'direccion',
+      'limit',
+      'orden',
+      'page',
+    ]);
+    expect(request.request.params.get('page')).toBe('2');
+    expect(request.request.params.get('orden')).toBe('contactos');
+    expect(request.request.params.get('direccion')).toBe('asc');
+    request.flush({});
+  });
+
+  it('nunca llama al resumen global de administrador', () => {
+    service.getSummary(7).subscribe();
+    service.getSeries(7, 'dia').subscribe();
+
+    http.expectNone(
+      (req) => req.url.includes('/predicciones'),
+    );
+    http.match(() => true).forEach(
+      (request) => request.flush({}),
+    );
+  });
+});

@@ -1,0 +1,170 @@
+<div class="trend-chart">
+  <div class="trend-chart__toolbar">
+    <div
+      class="trend-chart__legend"
+      role="group"
+      aria-label="Métricas mostradas en el gráfico"
+    >
+      @for (serie of series; track serie.key) {
+      <button
+        type="button"
+        class="trend-chart__legend-item"
+        [class.trend-chart__legend-item--off]="!isVisible(serie.key)"
+        [attr.aria-pressed]="isVisible(serie.key)"
+        (click)="toggleSeries(serie.key)"
+      >
+        <span
+          class="trend-chart__swatch"
+          [style.background]="serie.color"
+          aria-hidden="true"
+        ></span>
+        {{ serie.label }}
+      </button>
+      }
+    </div>
+
+    <button
+      type="button"
+      class="trend-chart__table-toggle"
+      [attr.aria-pressed]="showTable()"
+      (click)="toggleTable()"
+    >
+      {{ showTable() ? 'Ver gráfico' : 'Ver como tabla' }}
+    </button>
+  </div>
+
+  @if (isAllZero()) {
+  <p class="trend-chart__note" role="status">
+    No hubo interacciones en este periodo. Cada
+    {{ grouping() === 'semana' ? 'semana' : 'día' }}
+    se muestra en 0.
+  </p>
+  }
+
+  @if (!showTable()) {
+  <div class="trend-chart__plot">
+    <svg
+      [attr.width]="width()"
+      [attr.height]="height"
+      [attr.viewBox]="'0 0 ' + width() + ' ' + height"
+      role="img"
+      [attr.aria-label]="'Gráfico de líneas con ' + points().length + (grouping() === 'semana' ? ' semanas' : ' días') + '. Usa «Ver como tabla» para leer los valores.'"
+      (pointermove)="onPointerMove($event)"
+      (pointerleave)="clearHover()"
+    >
+      @for (tick of yTicks(); track tick.value) {
+      <line
+        class="trend-chart__grid"
+        [attr.x1]="padding.left"
+        [attr.x2]="width() - padding.right"
+        [attr.y1]="tick.y"
+        [attr.y2]="tick.y"
+      ></line>
+      <text
+        class="trend-chart__axis-label"
+        [attr.x]="padding.left - 8"
+        [attr.y]="tick.y + 4"
+        text-anchor="end"
+      >
+        {{ formatCount(tick.value) }}
+      </text>
+      }
+
+      @for (tick of xTicks(); track tick.index) {
+      <text
+        class="trend-chart__axis-label"
+        [attr.x]="tick.x"
+        [attr.y]="height - 8"
+        text-anchor="middle"
+      >
+        {{ tick.label }}
+      </text>
+      }
+
+      @for (path of paths(); track path.serie.key) {
+      <path
+        class="trend-chart__line"
+        [attr.d]="path.d"
+        [style.stroke]="path.serie.color"
+      ></path>
+      }
+
+      @if (hovered(); as hover) {
+      <line
+        class="trend-chart__crosshair"
+        [attr.x1]="hover.x"
+        [attr.x2]="hover.x"
+        [attr.y1]="padding.top"
+        [attr.y2]="height - padding.bottom"
+      ></line>
+
+      @for (marker of hover.markers; track marker.serie.key) {
+      <circle
+        class="trend-chart__marker"
+        [attr.cx]="hover.x"
+        [attr.cy]="marker.y"
+        r="4.5"
+        [style.fill]="marker.serie.color"
+      ></circle>
+      }
+      }
+    </svg>
+
+    @if (hovered(); as hover) {
+    <div
+      class="trend-chart__tooltip"
+      [class.trend-chart__tooltip--right]="hover.alignRight"
+      [style.left.px]="hover.x"
+    >
+      <strong>{{ hover.label }}</strong>
+
+      @for (marker of hover.markers; track marker.serie.key) {
+      <span>
+        <i
+          [style.background]="marker.serie.color"
+          aria-hidden="true"
+        ></i>
+        {{ marker.serie.label }}
+        <b>{{ formatCount(marker.value) }}</b>
+      </span>
+      }
+    </div>
+    }
+  </div>
+  } @else {
+  <div class="trend-chart__table-wrapper">
+    <table class="trend-chart__table">
+      <caption>
+        Interacciones por
+        {{ grouping() === 'semana' ? 'semana' : 'día' }}
+      </caption>
+
+      <thead>
+        <tr>
+          <th scope="col">
+            {{ grouping() === 'semana' ? 'Semana' : 'Día' }}
+          </th>
+          <th scope="col">Vistas</th>
+          <th scope="col">Favoritos</th>
+          <th scope="col">Contactos</th>
+          <th scope="col">Selecciones</th>
+          <th scope="col">Interacciones</th>
+        </tr>
+      </thead>
+
+      <tbody>
+        @for (point of points(); track point.periodo) {
+        <tr>
+          <th scope="row">{{ pointLabel(point) }}</th>
+          <td>{{ formatCount(point.vistas) }}</td>
+          <td>{{ formatCount(point.favoritos) }}</td>
+          <td>{{ formatCount(point.contactos) }}</td>
+          <td>{{ formatCount(point.seleccionesBusqueda) }}</td>
+          <td>{{ formatCount(point.interacciones) }}</td>
+        </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  }
+</div>

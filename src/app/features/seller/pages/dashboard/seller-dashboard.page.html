@@ -4,40 +4,360 @@
       <header class="seller-dashboard__header">
         <div>
           <span class="seller-dashboard__eyebrow">
-            Inteligencia comercial
+            Análisis de tu tienda
           </span>
 
-          <h1>Análisis de tu tienda</h1>
+          <h1>Rendimiento de tus productos</h1>
 
           <p>
-            Aquí verás las vistas, favoritos y contactos
-            de tus productos.
+            Vistas, favoritos, contactos y búsquedas
+            reales de los productos de tus tiendas.
           </p>
         </div>
+
+        <button
+          type="button"
+          class="seller-dashboard__refresh"
+          [disabled]="summary.loading() && series.loading() && products.loading()"
+          (click)="loadAll()"
+        >
+          <ion-icon name="refresh-outline" aria-hidden="true"></ion-icon>
+          Actualizar
+        </button>
       </header>
 
-      <!--
-        Etapa A: el resumen global de /predicciones es
-        solo para administradores y ya no se muestra a
-        los vendedores. La analítica propia de cada
-        tienda se conectará en la siguiente etapa; no
-        se muestran cifras simuladas mientras tanto.
-      -->
-      <section class="seller-dashboard__status" role="status">
-        <ion-icon
-          name="bar-chart-outline"
-          aria-hidden="true"
-        ></ion-icon>
+      <div
+        class="seller-dashboard__period"
+        role="group"
+        aria-label="Periodo analizado"
+      >
+        @for (option of periodOptions; track option.days) {
+        <button
+          type="button"
+          class="seller-dashboard__period-button"
+          [class.seller-dashboard__period-button--active]="days() === option.days"
+          [attr.aria-pressed]="days() === option.days"
+          [attr.aria-label]="'Últimos ' + option.label"
+          (click)="selectPeriod(option.days)"
+        >
+          <span class="seller-dashboard__period-prefix">Últimos</span>
+          {{ option.label }}
+        </button>
+        }
+      </div>
 
-        <p>
-          <strong>Analítica en actualización</strong>
+      <section
+        class="seller-dashboard__kind seller-dashboard__kind--history"
+        aria-labelledby="historical-title"
+      >
+        <span class="seller-dashboard__kind-tag">Histórico</span>
+
+        <div>
+          <h2 id="historical-title">Analítica histórica</h2>
+
+          <p>
+            Esto ocurrió durante el periodo seleccionado
+            @if (periodLabel(); as label) {
+            <strong>({{ label }}, hora de Lima)</strong>
+            }.
+            Cada cifra se compara con los
+            {{ days() }} días inmediatamente anteriores.
+          </p>
+        </div>
+      </section>
+
+      <!-- Tarjetas del resumen -->
+      @if (summary.error(); as error) {
+      <div class="seller-dashboard__block">
+        <app-ui-error-state
+          title="No pudimos cargar el resumen"
+          [description]="error"
+          [loading]="summary.loading()"
+          compact
+          (retry)="loadSummary()"
+        />
+      </div>
+      } @else if (summary.data()) {
+      <section
+        class="seller-dashboard__summary"
+        aria-label="Resumen del periodo"
+        [attr.aria-busy]="summary.loading()"
+      >
+        @for (card of cards(); track card.key) {
+        <article
+          class="seller-summary"
+          [class.seller-summary--state]="!card.variation"
+        >
+          <div class="seller-summary__heading">
+            <span>{{ card.label }}</span>
+
+            <button
+              type="button"
+              class="seller-summary__help-button"
+              [attr.aria-expanded]="openHelp() === card.key"
+              [attr.aria-controls]="'help-' + card.key"
+              [attr.aria-label]="'¿Qué significa ' + card.label + '?'"
+              (click)="toggleHelp(card.key)"
+            >
+              <ion-icon name="information-circle-outline" aria-hidden="true"></ion-icon>
+            </button>
+          </div>
+
+          <strong>{{ card.value }}</strong>
+
+          @if (card.variation; as variation) {
+          <small
+            class="seller-summary__variation"
+            [class.seller-summary__variation--up]="variation.tone === 'up'"
+            [class.seller-summary__variation--down]="variation.tone === 'down'"
+            [class.seller-summary__variation--none]="variation.tone === 'none'"
+          >
+            @if (variation.tone === 'up') {
+            <ion-icon name="arrow-up-outline" aria-hidden="true"></ion-icon>
+            } @else if (variation.tone === 'down') {
+            <ion-icon name="arrow-down-outline" aria-hidden="true"></ion-icon>
+            }
+            {{ variation.label }}
+          </small>
+
+          <small class="seller-summary__detail">
+            {{ variation.detail }}
+          </small>
+          }
+
+          @if (card.note) {
+          <small class="seller-summary__detail">
+            {{ card.note }}
+          </small>
+          }
+
+          @if (openHelp() === card.key) {
+          <p
+            class="seller-summary__help"
+            [id]="'help-' + card.key"
+          >
+            {{ card.help }}
+          </p>
+          }
+        </article>
+        }
+      </section>
+      } @else {
+      <section
+        class="seller-dashboard__summary"
+        aria-label="Cargando el resumen"
+        aria-busy="true"
+      >
+        @for (item of [1, 2, 3, 4, 5, 6, 7, 8]; track item) {
+        <div class="seller-summary seller-summary--loading">
+          <app-ui-skeleton width="60%" />
+          <app-ui-skeleton width="40%" height="28px" />
+          <app-ui-skeleton width="80%" />
+        </div>
+        }
+      </section>
+      }
+
+      <!-- Serie temporal -->
+      <section class="seller-panel" aria-labelledby="series-title">
+        <div class="seller-panel__header">
+          <h2 id="series-title">Evolución en el periodo</h2>
+
+          <p>
+            {{ grouping() === 'semana' ? 'Totales por semana (lunes a domingo).' : 'Totales por día.' }}
+            Los periodos sin actividad aparecen en 0.
+          </p>
+        </div>
+
+        @if (series.error(); as error) {
+        <app-ui-error-state
+          title="No pudimos cargar la evolución"
+          [description]="error"
+          [loading]="series.loading()"
+          compact
+          (retry)="loadSeries()"
+        />
+        } @else if (series.data(); as data) {
+        <app-seller-trend-chart
+          [points]="data.puntos"
+          [grouping]="data.agrupacion"
+        />
+        } @else {
+        <div aria-busy="true" aria-label="Cargando la evolución">
+          <app-ui-skeleton variant="rectangle" height="240px" />
+        </div>
+        }
+      </section>
+
+      <!-- Rendimiento por producto -->
+      <section class="seller-panel" aria-labelledby="products-title">
+        <div class="seller-panel__header seller-panel__header--row">
+          <div>
+            <h2 id="products-title">Rendimiento por producto</h2>
+
+            <p>
+              Métricas del periodo seleccionado para cada
+              uno de tus productos.
+            </p>
+          </div>
+
+          <div class="seller-products-controls">
+            <label>
+              <span>Ordenar por</span>
+              <select
+                [value]="order()"
+                (change)="selectOrder($any($event.target).value)"
+              >
+                @for (option of orderOptions; track option.value) {
+                <option [value]="option.value">{{ option.label }}</option>
+                }
+              </select>
+            </label>
+
+            <button
+              type="button"
+              class="seller-products-controls__direction"
+              [attr.aria-label]="direction() === 'desc' ? 'Orden descendente. Cambiar a ascendente' : 'Orden ascendente. Cambiar a descendente'"
+              (click)="toggleDirection()"
+            >
+              <ion-icon
+                [name]="direction() === 'desc' ? 'arrow-down-outline' : 'arrow-up-outline'"
+                aria-hidden="true"
+              ></ion-icon>
+              {{ direction() === 'desc' ? 'Mayor a menor' : 'Menor a mayor' }}
+            </button>
+          </div>
+        </div>
+
+        <p class="seller-products__rate-help">
+          <ion-icon name="information-circle-outline" aria-hidden="true"></ion-icon>
+          <span>
+            <strong>Tasa de contacto:</strong>
+            {{ metricHelp.tasaContacto }}
+          </span>
         </p>
 
-        <p>
-          Estamos preparando las métricas de tus propios
-          productos. Mientras tanto, puedes ver las vistas
-          y contactos de cada producto en Mis productos.
-        </p>
+        @if (products.error(); as error) {
+        <app-ui-error-state
+          title="No pudimos cargar tus productos"
+          [description]="error"
+          [loading]="products.loading()"
+          compact
+          (retry)="loadProducts()"
+        />
+        } @else if (products.data(); as data) {
+        @if (data.total === 0) {
+        <app-ui-empty-state
+          title="Aún no tienes productos"
+          description="Cuando registres productos verás aquí sus vistas, favoritos y contactos."
+          icon="cube-outline"
+          compact
+        />
+        } @else {
+        <ul
+          class="seller-products"
+          [attr.aria-busy]="products.loading()"
+          [class.seller-products--refreshing]="products.loading()"
+        >
+          @for (product of data.productos; track product.productoId) {
+          <li class="seller-product">
+            <div class="seller-product__identity">
+              <div class="seller-product__image">
+                @if (hasImage(product.productoId, product.imagenPrincipal?.url)) {
+                <img
+                  [src]="product.imagenPrincipal?.url"
+                  [alt]="product.nombre"
+                  loading="lazy"
+                  (error)="markImageBroken(product.productoId)"
+                />
+                } @else {
+                <ion-icon
+                  name="image-outline"
+                  role="img"
+                  aria-label="Producto sin fotografía"
+                ></ion-icon>
+                }
+              </div>
+
+              <div class="seller-product__text">
+                <strong>{{ product.nombre }}</strong>
+                <small>{{ product.codigo }} · {{ product.categoria }}</small>
+                <small>{{ product.tienda.nombre }} ({{ product.tienda.codigo }})</small>
+              </div>
+            </div>
+
+            <div class="seller-product__state">
+              <span
+                class="seller-product__status"
+                [class.seller-product__status--inactive]="!product.estado"
+              >
+                {{ product.estado ? 'Activo' : 'Inactivo' }}
+              </span>
+              <small
+                [class.seller-product__stock--empty]="product.stock === 0"
+              >
+                Stock: {{ formatCount(product.stock) }}
+              </small>
+            </div>
+
+            <dl class="seller-product__metrics">
+              <div>
+                <dt>Vistas</dt>
+                <dd>{{ formatCount(product.vistas) }}</dd>
+              </div>
+              <div>
+                <dt>Favoritos</dt>
+                <dd>{{ formatCount(product.favoritos) }}</dd>
+              </div>
+              <div>
+                <dt>Contactos</dt>
+                <dd>{{ formatCount(product.contactos) }}</dd>
+              </div>
+              <div>
+                <dt>Interacciones</dt>
+                <dd>{{ formatCount(product.interacciones) }}</dd>
+              </div>
+              <div class="seller-product__rate">
+                <dt>Tasa de contacto</dt>
+                <dd>{{ formatContactRate(product.tasaContacto) }}</dd>
+              </div>
+            </dl>
+          </li>
+          }
+        </ul>
+
+        <nav class="seller-pagination" aria-label="Páginas de productos">
+          <button
+            type="button"
+            [disabled]="data.pagina <= 1 || products.loading()"
+            (click)="goToPage(data.pagina - 1)"
+          >
+            <ion-icon name="chevron-back-outline" aria-hidden="true"></ion-icon>
+            Anterior
+          </button>
+
+          <span>
+            Página {{ data.pagina }} de {{ data.totalPaginas }}
+            · {{ formatCount(data.total) }} productos
+          </span>
+
+          <button
+            type="button"
+            [disabled]="data.pagina >= data.totalPaginas || products.loading()"
+            (click)="goToPage(data.pagina + 1)"
+          >
+            Siguiente
+            <ion-icon name="chevron-forward-outline" aria-hidden="true"></ion-icon>
+          </button>
+        </nav>
+        }
+        } @else {
+        <div class="seller-products" aria-busy="true" aria-label="Cargando productos">
+          @for (item of [1, 2, 3]; track item) {
+          <app-ui-skeleton variant="rectangle" height="92px" />
+          }
+        </div>
+        }
       </section>
     </div>
   </main>

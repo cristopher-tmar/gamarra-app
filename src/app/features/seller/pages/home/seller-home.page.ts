@@ -1,5 +1,9 @@
 import {
   Component,
+  computed,
+  inject,
+  OnDestroy,
+  signal,
 } from '@angular/core';
 import {
   Router,
@@ -13,47 +17,111 @@ import {
 } from 'ionicons';
 import {
   addOutline,
-  alertCircleOutline,
   arrowForwardOutline,
   barChartOutline,
   cubeOutline,
   eyeOutline,
   gridOutline,
+  imageOutline,
   logoWhatsapp,
-  trendingUpOutline,
+  pulseOutline,
 } from 'ionicons/icons';
 
 import {
-  getSellerProductStatus,
-} from '@features/seller/models/seller-product.models';
+  SellerAnalyticsProducts,
+  SellerAnalyticsSummary,
+} from '@features/seller/models/seller-analytics.models';
 import {
-  SellerDemoStoreService,
-} from '@features/seller/services/seller-demo-store';
+  SellerAnalyticsService,
+} from '@features/seller/services/seller-analytics';
+import {
+  RemoteResource,
+} from '@features/seller/utils/remote-resource';
+import {
+  countLabel,
+  describeVariation,
+  formatCount,
+  formatPeriodRange,
+} from '@features/seller/utils/seller-analytics-format';
 import {
   UiEmptyStateComponent,
 } from '@shared/components/ui-empty-state/ui-empty-state.component';
+import {
+  UiErrorStateComponent,
+} from '@shared/components/ui-error-state/ui-error-state.component';
+import {
+  UiSkeletonComponent,
+} from '@shared/components/ui-skeleton/ui-skeleton.component';
 
-interface SellerMetric {
+/** El Inicio resume siempre los últimos 30 días. */
+export const HOME_PERIOD_DAYS = 30;
+
+export const HOME_TOP_PRODUCTS = 5;
+
+export interface HomeMetric {
   label: string;
   value: string;
   detail: string;
   icon: string;
   variant:
     | 'primary'
-    | 'success'
-    | 'warning'
-    | 'neutral';
+    | 'success';
 }
 
-interface SellerAlert {
-  productName: string;
-  message: string;
-  level:
-    | 'URGENTE'
-    | 'REPONER'
-    | 'OBSERVAR';
+export function buildHomeMetrics(
+  summary: SellerAnalyticsSummary,
+): HomeMetric[] {
+  const { metricas, inventario } = summary;
+
+  const compared = (
+    comparison: SellerAnalyticsSummary['metricas']['vistas'],
+  ): string => {
+    const variation =
+      describeVariation(comparison);
+
+    return variation.tone === 'none'
+      ? variation.label
+      : `${variation.label} frente a los 30 días anteriores`;
+  };
+
+  return [
+    {
+      label: 'Productos activos',
+      value: formatCount(inventario.productosActivos),
+      detail: `${formatCount(inventario.productosRegistrados)} productos registrados`,
+      icon: 'cube-outline',
+      variant: 'primary',
+    },
+    {
+      label: 'Vistas',
+      value: formatCount(metricas.vistas.actual),
+      detail: compared(metricas.vistas),
+      icon: 'eye-outline',
+      variant: 'success',
+    },
+    {
+      label: 'Contactos por WhatsApp',
+      value: formatCount(metricas.contactos.actual),
+      detail: compared(metricas.contactos),
+      icon: 'logo-whatsapp',
+      variant: 'success',
+    },
+    {
+      label: 'Interacciones totales',
+      value: formatCount(metricas.interacciones.actual),
+      detail: compared(metricas.interacciones),
+      icon: 'pulse-outline',
+      variant: 'success',
+    },
+  ];
 }
 
+/**
+ * Inicio del vendedor: resumen real de los
+ * últimos 30 días y los productos con más
+ * interacciones. El detalle completo está en
+ * /vendedor/dashboard.
+ */
 @Component({
   selector: 'app-seller-home',
   templateUrl:
@@ -65,117 +133,124 @@ interface SellerAlert {
     IonContent,
     IonIcon,
     UiEmptyStateComponent,
+    UiErrorStateComponent,
+    UiSkeletonComponent,
   ],
 })
-export class SellerHomePage {
-  /**
-   * Las métricas de inventario se calculan con los
-   * productos del modo demo. Vistas y contactos son
-   * cifras de referencia de la demostración.
-   */
-  get metrics(): SellerMetric[] {
-    const products =
-      this.demoStore.products();
+export class SellerHomePage
+implements OnDestroy {
+  private readonly router =
+    inject(Router);
 
-    const counts =
-      this.demoStore.statusCounts();
+  private readonly analytics =
+    inject(SellerAnalyticsService);
 
-    const pendingAlerts =
-      counts.STOCK_BAJO + counts.AGOTADO;
+  readonly summary =
+    new RemoteResource<SellerAnalyticsSummary>(
+      'No pudimos cargar el resumen de tu tienda',
+    );
 
-    return [
-      {
-        label: 'Productos activos',
-        value: String(
-          counts.ACTIVO + counts.STOCK_BAJO,
-        ),
-        detail:
-          `${products.length} productos registrados`,
-        icon: 'cube-outline',
-        variant: 'primary',
-      },
-      {
-        label: 'Vistas del catálogo',
-        value: '418',
-        detail:
-          '+18% durante esta semana',
-        icon: 'eye-outline',
-        variant: 'success',
-      },
-      {
-        label: 'Contactos por WhatsApp',
-        value: '56',
-        detail:
-          '13 contactos esta semana',
-        icon: 'logo-whatsapp',
-        variant: 'success',
-      },
-      {
-        label: 'Alertas pendientes',
-        value: String(pendingAlerts),
-        detail:
-          counts.AGOTADO > 0
-            ? `${counts.AGOTADO} requiere${counts.AGOTADO > 1 ? 'n' : ''} atención urgente`
-            : 'Sin productos agotados',
-        icon: 'alert-circle-outline',
-        variant: 'warning',
-      },
-    ];
-  }
+  readonly topProducts =
+    new RemoteResource<SellerAnalyticsProducts>(
+      'No pudimos cargar tus productos con más interés',
+    );
 
-  get alerts(): SellerAlert[] {
-    return this.demoStore
-      .products()
-      .flatMap((product): SellerAlert[] => {
-        const status =
-          getSellerProductStatus(product);
+  readonly brokenImages =
+    signal<ReadonlySet<number>>(new Set());
 
-        if (status === 'AGOTADO') {
-          return [{
-            productName: product.nombre,
-            message:
-              'Producto agotado. Repón stock para seguir vendiendo.',
-            level: 'URGENTE',
-          }];
-        }
+  readonly metrics = computed(() => {
+    const summary = this.summary.data();
 
-        if (status === 'STOCK_BAJO') {
-          return [{
-            productName: product.nombre,
-            message:
-              `Quedan ${product.stock} unidades. Se recomienda programar reposición.`,
-            level: 'REPONER',
-          }];
-        }
+    return summary
+      ? buildHomeMetrics(summary)
+      : [];
+  });
 
-        return [];
-      });
-  }
+  readonly periodLabel = computed(() => {
+    const period =
+      this.summary.data()?.periodo;
 
-  /*
-   * Etapa A: el ranking de "Productos con mayor
-   * interés" venía del resumen global de
-   * /predicciones (solo administrador). Se muestra
-   * "Analítica en actualización" hasta la etapa B.
-   */
+    return period
+      ? formatPeriodRange(period)
+      : null;
+  });
 
-  constructor(
-    private readonly router:
-      Router,
-    private readonly demoStore:
-      SellerDemoStoreService,
-  ) {
+  /** Solo productos con al menos una interacción. */
+  readonly rankedProducts = computed(() =>
+    (this.topProducts.data()?.productos ?? [])
+      .filter(
+        (product) => product.interacciones > 0,
+      ),
+  );
+
+  readonly formatCount = formatCount;
+
+  readonly countLabel = countLabel;
+
+  constructor() {
     addIcons({
       addOutline,
-      alertCircleOutline,
       arrowForwardOutline,
       barChartOutline,
       cubeOutline,
       eyeOutline,
       gridOutline,
+      imageOutline,
       logoWhatsapp,
-      trendingUpOutline,
+      pulseOutline,
     });
+  }
+
+  ionViewWillEnter(): void {
+    this.loadSummary();
+    this.loadTopProducts();
+  }
+
+  ngOnDestroy(): void {
+    this.summary.cancel();
+    this.topProducts.cancel();
+  }
+
+  loadSummary(): void {
+    this.summary.load(
+      `${HOME_PERIOD_DAYS}`,
+      () =>
+        this.analytics.getSummary(
+          HOME_PERIOD_DAYS,
+        ),
+    );
+  }
+
+  loadTopProducts(): void {
+    this.topProducts.load(
+      `${HOME_PERIOD_DAYS}`,
+      () =>
+        this.analytics.getProducts({
+          dias: HOME_PERIOD_DAYS,
+          page: 1,
+          limit: HOME_TOP_PRODUCTS,
+          orden: 'interacciones',
+          direccion: 'desc',
+        }),
+    );
+  }
+
+  hasImage(
+    productId: number,
+    url: string | null | undefined,
+  ): boolean {
+    return (
+      !!url &&
+      !this.brokenImages().has(productId)
+    );
+  }
+
+  markImageBroken(
+    productId: number,
+  ): void {
+    const next = new Set(this.brokenImages());
+    next.add(productId);
+    this.brokenImages.set(next);
   }
 
   goToProducts(): void {
@@ -195,18 +270,4 @@ export class SellerHomePage {
       '/vendedor/dashboard',
     ]);
   }
-
-  goToAlerts(): void {
-    void this.router.navigate(
-      [
-        '/vendedor/productos',
-      ],
-      {
-        queryParams: {
-          estado: 'STOCK_BAJO',
-        },
-      },
-    );
-  }
-
 }
